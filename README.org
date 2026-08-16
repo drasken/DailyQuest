@@ -1,0 +1,33 @@
+* Overview
+
+Project about a future webapp that should implement the system
+describet in the Resources/daily-quests_v11.pdf file translating it
+frmo paper to mobile.
+
+** Projects guidelines
+
+This are the initial principles that should be followed as guideline
+while making this project:
+1. KISS - Keep it simple: the point is to show useful system to users,
+   not making a smart but unusable system
+2. Distraction free: as much as possible the users should be
+   alleviated from the most possible cognitive load in implementing
+   the system, from here the plus of having a mobile version over a
+   PnP. At the same time all the usual bells and whistels associated
+   with the smartphone experience, distracting and time-comsuming
+3. Human-centric: The system is designed as a journaling system so the
+   bookeeping and storytelling associated with the character is all
+   left to the users. If the need arise, in following releases some
+   assisting mini-tools could be included to simplyfing and for easy
+   of life and helpe users manage without exiting the app.
+   1. E.G.: Users are using tables to help them generate items, NPC,
+      quests, etc. so, a small dice utility to roll numbers could
+      prove useful and added.
+4. Mobile-first: The UX should be as easily usable form mobile as
+   possible since the system should be usable even when on the go, on
+   vacation and in each possible situation and a smartphone is the
+   device most suitable to this use case since almost all people keep
+   it always with them
+
+
+
