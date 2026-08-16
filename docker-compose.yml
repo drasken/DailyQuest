@@ -1,0 +1,26 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=sqlite:////app/data/dailyquest.db
+      - JWT_SECRET=${JWT_SECRET}
+    volumes:
+      - dqdata:/app/data
+    restart: unless-stopped
+
+  # Exposes the app to the internet with no inbound ports opened on your router.
+  # Create a tunnel in the Cloudflare Zero Trust dashboard, point it at
+  # http://app:8000, put its token in .env as TUNNEL_TOKEN, then uncomment.
+  # cloudflared:
+  #   image: cloudflare/cloudflared:latest
+  #   command: tunnel run
+  #   environment:
+  #     - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+  #   depends_on:
+  #     - app
+  #   restart: unless-stopped
+
+volumes:
+  dqdata:
