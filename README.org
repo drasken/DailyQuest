@@ -29,5 +29,85 @@ while making this project:
    device most suitable to this use case since almost all people keep
    it always with them
 
+* Running the app
 
+See =docs/ARCHITECTURE.org= for how the system is designed; this section is
+just about getting it running.
+
+** Prerequisites
+
+Fedora package names shown below; adjust for your distro. None of this is
+preinstalled on a typical Fedora Workstation setup, so check each before
+assuming it's there.
+
+- Python 3.11+ and pip: ~sudo dnf install python3 python3-pip~
+- Node.js and npm: ~sudo dnf install nodejs npm~ (npm is *not* bundled with
+  a base Fedora install)
+- git: ~sudo dnf install git~ (usually already present)
+
+Docker is only needed for the eventual self-hosted deployment behind the
+Cloudflare Tunnel (see =docs/ARCHITECTURE.org=) — not for running or testing
+the app locally.
+
+** First-time setup
+
+#+BEGIN_SRC sh
+git clone git@github.com:drasken/DailyQuest.git DailyQuestRPG
+cd DailyQuestRPG
+
+# Backend
+cd backend
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cd ..
+
+# Frontend
+cd frontend
+npm install
+cd ..
+#+END_SRC
+
+** Option A: single process (closest to production; use this to test from your phone)
+
+#+BEGIN_SRC sh
+cd frontend
+npm run build
+rm -rf ../backend/app/static
+cp -r dist ../backend/app/static
+cd ../backend
+.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+#+END_SRC
+
+Visit =http://localhost:8000= on this machine, or
+=http://<this-machine's-LAN-IP>:8000= from any other device on the same
+network (find your IP with ~ip addr~ or ~hostname -I~). Re-run this whole
+block after any frontend change — it's a static build, not hot-reloading.
+
+** Option B: dev mode (two processes, hot-reload while editing)
+
+#+BEGIN_SRC sh
+# Terminal 1
+cd backend
+.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+# Terminal 2
+cd frontend
+npm run dev
+#+END_SRC
+
+Visit =http://localhost:5173=, or the LAN IP Vite prints on startup —
+=frontend/vite.config.js= is already set to listen on all interfaces and
+proxy =/api= calls through to the backend, so no CORS setup is needed.
+
+** Resetting local data
+
+The backend creates =backend/dailyquest.db= (a SQLite file) on first run.
+Delete it at any time to wipe all data and start fresh.
+
+** Running the backend test suite
+
+#+BEGIN_SRC sh
+cd backend
+.venv/bin/pytest
+#+END_SRC
 

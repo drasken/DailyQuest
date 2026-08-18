@@ -1,0 +1,181 @@
+* Purpose & Scope
+
+This document is the single source of truth (SSoT) for DailyQuestRPG's
+architecture: how data flows through the system end-to-end, and what each
+module is responsible for.
+
+It intentionally stops at that level. *Not* covered here:
+- Individual function/class behavior — every function and class carries its
+  own docstring; read those for exact behavior, parameters, and edge cases.
+- Line-by-line implementation detail.
+
+Rule for keeping this useful: when a design decision changes (a new module,
+a new data-flow step, a rules reinterpretation, a stack swap), update this
+document in the same change. It should never describe a system that no
+longer exists. See the "Documentation Conventions" section at the bottom for
+the full policy, which also applies to all documentation going forward.
+
+* System Overview
+
+  +--------------------+        HTTPS         +----------------------+
+  |     Vue 3 PWA      | <-------------------> |   FastAPI backend    |
+  |    (frontend/)     |   JSON over REST      |   (backend/app/)     |
+  +--------------------+                       +-----------+----------+
+                                                            |
+                                                            | SQLAlchemy ORM
+                                                            v
+                                                  +----------------------+
+                                                  |  SQLite (WAL mode)   |
+                                                  +----------------------+
+
+Deployment: a single Docker image serves both the API and the built Vue
+static assets (via FastAPI's =StaticFiles=), self-hosted behind a Cloudflare
+Tunnel — no inbound ports opened, no third-party BaaS. See =CLAUDE.md= for
+the full stack rationale (why each choice was made, what alternatives were
+ruled out and why).
+
+* Core Data Flow
+
+The app has one central ritual — closing a Daily Quest — that everything
+else supports. Walked through end to end:
+
+1. *Identity bootstrap.* On first load, the Vue app generates a random
+   device token, stores it locally, and sends it as an identifying header on
+   every API request. The backend looks up or creates a =User= row for that
+   token. No registration screen is involved for the default path. MVP
+   simplification: the backend trusts the token as an opaque bearer
+   identifier with no cryptographic signing (=backend/app/api/deps.py=) —
+   there is no password to protect yet, so a signed JWT adds no real
+   security value until the email/password upgrade path is actually built.
+
+2. *Character & Main Quest setup* (=/quest/new=). The user fills in the
+   Character (name, description) and the Main Quest (objective, Major
+   Award text, Minor Award text). This creates one =Character= row and one
+   =MainQuest= row (status = "active").
+
+3. *Daily Quest cycle* (=/quest=). Each day the app shows the current open
+   =DailyQuest= and its up to 10 =Task= rows for the user to define and
+   check off. This part is plain CRUD — the rules engine is not involved
+   yet.
+
+4. *Closing a day* — the core of the ritual. The user taps "close day". The
+   API layer counts completed tasks and calls
+   =rules.close_daily_quest(tasks_completed)=, a pure function that returns
+   gold coins earned and whether HP damage was taken. The API then:
+   - persists that result onto the =DailyQuest= row,
+   - applies HP damage to =Character.hp= if any, and checks
+     =rules.is_dead(...)=,
+   - if the closed day is a Sub-Quest boundary (=rules.is_sub_quest_boundary=,
+     i.e. day 7/14/21/28), also calls =rules.close_sub_quest(...)= to award
+     Platinum Coins and apply the 3-consecutive-perfect-day heal, writing a
+     =SubQuestResult= row,
+   - if the closed day is day 28 (=rules.is_main_quest_end=), additionally
+     calls =rules.close_main_quest(...)= to resolve the whole Main Quest
+     (level up, award, success/failure).
+
+5. Crucially, *none of this is scheduled*. Nothing happens until the user
+   explicitly triggers the close-day action, matching the source game's own
+   "close the day whenever you're ready" ritual. There is no cron/scheduler
+   anywhere in this system by design.
+
+* Data Model
+
+#+BEGIN_EXAMPLE
+User 1---* Character 1---* MainQuest 1---* DailyQuest 1---* Task
+                                |
+                                +---------* SubQuestResult
+#+END_EXAMPLE
+
+| Entity            | Key fields                                                                    |
+|-------------------+--------------------------------------------------------------------------------|
+| User              | device_token, optional email, optional password_hash                         |
+| Character         | name, description, level, hp (0-3 damage taken)                              |
+| MainQuest         | objective, major_award, minor_award, start_date, status                      |
+| DailyQuest        | day_number (1-28), date, mission_text, gold_coins_earned, hp_damage_taken, status |
+| Task              | text, completed, position (belongs to a DailyQuest, up to 10)                |
+| SubQuestResult    | week_number (1-4), gold_coins_sum, platinum_coins_earned, hp_healed          |
+
+Full field-level detail lives in the SQLAlchemy model classes themselves
+(=backend/app/models/*.py=), each with a one-line docstring.
+
+* Module Map
+
+** Backend (=backend/app/=)
+
+| Module        | Responsibility                                                                 |
+|---------------+---------------------------------------------------------------------------------|
+| main.py       | FastAPI app entrypoint; mounts the built frontend as static files; startup table creation |
+| db.py         | SQLAlchemy engine/session setup, WAL mode pragma                              |
+| models/       | One file per entity, ORM mapping only — no business logic                     |
+| core/rules.py | The entire rules engine. Pure, no DB access, unit-tested directly against the original PDF's worked example and every threshold |
+| api/          | HTTP route handlers (=main_quests.py=, =daily_quests.py=, =log.py=, =deps.py=) — the only layer allowed to call both =models/= and =core/rules.py= together |
+| schemas.py    | Pydantic request/response models, kept separate from the ORM models (single module, not a package — split later if it grows) |
+
+** Frontend (=frontend/src/=)
+
+| Module                | Responsibility                                                          |
+|------------------------+--------------------------------------------------------------------------|
+| router/                | Route table — single source of truth for what screens exist            |
+| views/                 | One component per screen/route, page-level only                        |
+| App.vue                | Root shell (currently just a =RouterView=)                             |
+| services/api.js        | Thin fetch wrapper: device-token bootstrap, JSON in/out, one function per endpoint |
+| services/theme.js      | Light/dark/system theme toggle, persisted to =localStorage=            |
+| stores/ (planned)      | Only introduced once cross-view shared state actually needs it (no Pinia yet — added when needed, not preemptively) |
+
+* Key Design Decisions
+
+Full rationale (including alternatives considered and ruled out) lives in
+=CLAUDE.md=. Summary of what's locked:
+
+- Frontend: Vue 3 + Vite, plain JavaScript, PWA (not React Native / Flutter /
+  native — avoids any Mac dependency for iOS builds)
+- UI style (v1.0, locked): plain textual/journal UI — lists, text, forms,
+  checkboxes. No illustrations, avatar rendering, fantasy-landscape
+  backdrops, or HUD-style stat panels. Deliberately supersedes the
+  presentation PDF's more visual "Quest Screen" concept for this version,
+  doubling down on the README's "minimum distraction" principle.
+- Backend: FastAPI (Python)
+- Database: SQLite + WAL now, Postgres-compatible ORM usage for a low-risk
+  future migration; Alembic deferred until the schema needs its first real
+  migration
+- Auth: anonymous device-token by default, optional email+password upgrade
+  later — zero-friction onboarding
+- Hosting: self-hosted (mini-PC, VLAN, Cloudflare Tunnel, personal-site
+  subdomain) — no vendor lock-in, no monthly cost
+- Rules: original PDF's exact thresholds; presentation's terminology
+  adopted (Main Quest / Sub-Quest / Daily Quest / Gold Coin / Platinum
+  Coin / HP); freeform-text awards (not app-generated loot); 3-consecutive-
+  perfect-day heal interpretation confirmed by the user
+
+* Deferred / Out of Scope
+
+Not in MVP, matching the README's own note on future mini-tools and the
+user's presentation's "future improvements" slide: app-generated
+loot/equipment, per-Daily-Quest narrative auto-generation, Party/co-op,
+in-app Shop, cross-Main-Quest storyline, dice-roller utility. Also not yet
+built (in-scope for MVP, just not implemented yet): the frontend UI is
+still functional-but-plain (textual/journal style, no theming polish
+beyond dark/light) and email/password account upgrade.
+
+* Documentation Conventions
+
+This is the policy to follow for all documentation work on this project
+going forward, not just for this file:
+
+- *This file* (=docs/ARCHITECTURE.org=) is the SSoT for system-level
+  design: data flow, module responsibilities, and the *why* behind major
+  decisions. Keep it high-level — if a change doesn't alter how modules
+  interact or how data moves, it probably doesn't belong here.
+- *Function- and class-level behavior belongs in docstrings*, in the code
+  itself, not in this document. If you're explaining what a single function
+  or method does, that explanation belongs next to the function, not here.
+- *Update this file in the same change* that introduces a new module,
+  changes a data-flow step, or reverses a prior decision — never let it
+  describe a system that no longer exists.
+- =CLAUDE.md= remains the private, agent-facing memory file (conversational
+  context, rationale for *why* alternatives were ruled out, working
+  conventions for Claude specifically) and stays untracked in git. This file
+  is the public, human-facing architecture reference and is tracked in git.
+  Keep them consistent, but don't duplicate content between them —
+  =CLAUDE.md= should point here for "how the system hangs together" rather
+  than re-explaining it.

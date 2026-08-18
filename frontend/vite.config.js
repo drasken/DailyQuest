@@ -39,4 +39,10 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  server: {
+    host: true, // reachable from other devices on the LAN, e.g. a phone
+    proxy: {
+      '/api': 'http://localhost:8000',
+    },
+  },
 })
