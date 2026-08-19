@@ -19,8 +19,8 @@ def get_log(
     db: Session = Depends(get_db),
 ):
     main_quest_ids = [
-        row.id
-        for row in db.query(MainQuest)
+        row_id
+        for (row_id,) in db.query(MainQuest.id)
         .join(Character, MainQuest.character_id == Character.id)
         .filter(Character.user_id == user.id)
         .all()

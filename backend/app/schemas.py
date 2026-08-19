@@ -6,7 +6,7 @@ Single module for now; split into a package if it grows unwieldy.
 
 from datetime import date
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class TaskOut(BaseModel):
@@ -19,7 +19,7 @@ class TaskOut(BaseModel):
 
 
 class TaskUpdate(BaseModel):
-    text: str | None = None
+    text: str | None = Field(None, max_length=255)
     completed: bool | None = None
 
 
@@ -45,15 +45,15 @@ class MainQuestOut(BaseModel):
 
 
 class MainQuestCreate(BaseModel):
-    character_name: str
-    character_description: str = ""
-    objective: str
-    major_award: str
-    minor_award: str
+    character_name: str = Field(..., min_length=1, max_length=100)
+    character_description: str = Field("", max_length=1000)
+    objective: str = Field(..., min_length=1, max_length=1000)
+    major_award: str = Field(..., min_length=1, max_length=255)
+    minor_award: str = Field(..., min_length=1, max_length=255)
 
 
 class DailyQuestUpdate(BaseModel):
-    mission_text: str
+    mission_text: str = Field("", max_length=2000)
 
 
 class DailyQuestOut(BaseModel):
@@ -79,6 +79,7 @@ class ActiveQuestOut(BaseModel):
 class SubQuestResultOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    id: str
     week_number: int
     gold_coins_sum: int
     platinum_coins_earned: int

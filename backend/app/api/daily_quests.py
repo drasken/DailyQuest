@@ -5,7 +5,9 @@ from app.api.deps import get_current_user
 from app.api.main_quests import create_daily_quest, week_gold_coins_so_far
 from app.core import rules
 from app.db import get_db
+from app.models.character import Character
 from app.models.daily_quest import DailyQuest
+from app.models.main_quest import MainQuest
 from app.models.sub_quest_result import SubQuestResult
 from app.models.task import Task
 from app.models.user import User
@@ -23,15 +25,28 @@ router = APIRouter(prefix="/api", tags=["daily-quests"])
 
 
 def _owned_task(db: Session, task_id: str, user: User) -> Task:
-    task = db.query(Task).filter(Task.id == task_id).first()
-    if task is None or task.daily_quest.main_quest.character.user_id != user.id:
+    task = (
+        db.query(Task)
+        .join(DailyQuest, Task.daily_quest_id == DailyQuest.id)
+        .join(MainQuest, DailyQuest.main_quest_id == MainQuest.id)
+        .join(Character, MainQuest.character_id == Character.id)
+        .filter(Task.id == task_id, Character.user_id == user.id)
+        .first()
+    )
+    if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
     return task
 
 
 def _owned_open_daily_quest(db: Session, daily_quest_id: str, user: User) -> DailyQuest:
-    daily_quest = db.query(DailyQuest).filter(DailyQuest.id == daily_quest_id).first()
-    if daily_quest is None or daily_quest.main_quest.character.user_id != user.id:
+    daily_quest = (
+        db.query(DailyQuest)
+        .join(MainQuest, DailyQuest.main_quest_id == MainQuest.id)
+        .join(Character, MainQuest.character_id == Character.id)
+        .filter(DailyQuest.id == daily_quest_id, Character.user_id == user.id)
+        .first()
+    )
+    if daily_quest is None:
         raise HTTPException(status_code=404, detail="Daily Quest not found")
     if daily_quest.status != "open":
         raise HTTPException(status_code=409, detail="Daily Quest is already closed")

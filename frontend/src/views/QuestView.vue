@@ -13,6 +13,11 @@ const closing = ref(false)
 const closeResult = ref(null)
 const questEnded = ref(false)
 
+// Tracks the most recent in-flight autosave so closeDay() can wait for it —
+// otherwise a just-edited task can lose a race against the close request,
+// especially over a slower/flakier mobile connection.
+let pendingSave = Promise.resolve()
+
 async function load() {
   loading.value = true
   try {
@@ -33,23 +38,36 @@ async function load() {
 onMounted(load)
 
 async function saveMission() {
-  await api.updateDailyQuest(dailyQuest.value.id, { mission_text: dailyQuest.value.mission_text })
+  const promise = api.updateDailyQuest(dailyQuest.value.id, { mission_text: dailyQuest.value.mission_text })
+  pendingSave = promise
+  try {
+    await promise
+  } catch (e) {
+    error.value = `Failed to save mission: ${e.message}`
+  }
 }
 
 async function saveTask(task) {
-  await api.updateTask(task.id, { text: task.text, completed: task.completed })
+  const promise = api.updateTask(task.id, { text: task.text, completed: task.completed })
+  pendingSave = promise
+  try {
+    await promise
+  } catch (e) {
+    error.value = `Failed to save task: ${e.message}`
+  }
 }
 
 async function closeDay() {
   closing.value = true
   error.value = ''
   try {
+    await pendingSave.catch(() => {}) // already surfaced by saveTask/saveMission; just wait for it to settle
     const result = await api.closeDailyQuest(dailyQuest.value.id)
     closeResult.value = result
     character.value = { ...character.value, hp: result.character_hp }
     if (result.next_daily_quest) {
       dailyQuest.value = result.next_daily_quest
-      weekGoldCoins.value = weekGoldCoins.value + result.gold_coins_earned
+      weekGoldCoins.value = result.sub_quest_result ? 0 : weekGoldCoins.value + result.gold_coins_earned
     } else {
       questEnded.value = true
     }
@@ -70,7 +88,7 @@ function dismissResult() {
     <p v-if="loading" class="muted">Loading...</p>
 
     <template v-else-if="questEnded">
-      <h1>Main Quest concluded</h1>
+      <h1>{{ closeResult ? 'Main Quest concluded' : 'No active Main Quest' }}</h1>
       <template v-if="closeResult && closeResult.is_dead">
         <p>Your PC has died. The Main Quest has failed.</p>
       </template>
@@ -79,6 +97,9 @@ function dismissResult() {
           Success! You leveled up{{ closeResult.main_quest_result.award ? `, earning your ${closeResult.main_quest_result.award === 'major' ? 'Major' : 'Minor'} Award` : '' }}.
         </p>
         <p v-else>The Main Quest ended without enough Platinum Coins to succeed.</p>
+      </template>
+      <template v-else>
+        <p class="muted">Nothing here yet.</p>
       </template>
       <p><RouterLink to="/quest/new">Start a new Main Quest</RouterLink></p>
       <p><RouterLink to="/">Home</RouterLink></p>

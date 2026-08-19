@@ -36,7 +36,7 @@ onMounted(async () => {
 
       <section v-if="subQuestResults.length">
         <h2>Sub-Quests</h2>
-        <div v-for="sq in subQuestResults" :key="sq.week_number + '-' + sq.gold_coins_sum" class="log-entry">
+        <div v-for="sq in subQuestResults" :key="sq.id" class="log-entry">
           <p>
             Week {{ sq.week_number }}: {{ sq.gold_coins_sum }} Gold Coins &rarr;
             {{ sq.platinum_coins_earned }} Platinum Coin(s){{ sq.hp_healed ? ', healed 1 HP' : '' }}

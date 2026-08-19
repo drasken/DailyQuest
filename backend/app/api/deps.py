@@ -1,4 +1,4 @@
-from fastapi import Depends, Header
+from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -16,6 +16,9 @@ def get_current_user(
     adds no real security value until the email/password upgrade path
     exists (see CLAUDE.md).
     """
+    if not x_device_token.strip():
+        raise HTTPException(status_code=400, detail="A non-empty X-Device-Token header is required")
+
     user = db.query(User).filter(User.device_token == x_device_token).first()
     if user is None:
         user = User(device_token=x_device_token)

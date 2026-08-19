@@ -1,17 +1,28 @@
 import os
+from pathlib import Path
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///./dailyquest.db")
 
+if DATABASE_URL.startswith("sqlite:///"):
+    _raw_path = DATABASE_URL.removeprefix("sqlite:///")
+    if _raw_path and _raw_path != ":memory:":
+        Path(_raw_path).parent.mkdir(parents=True, exist_ok=True)
+
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
 
 
 @event.listens_for(engine, "connect")
-def _enable_wal_mode(dbapi_connection, connection_record):
+def _set_sqlite_pragmas(dbapi_connection, connection_record):
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")
+    # Wait up to 5s for a lock instead of failing immediately, and trade a
+    # small durability window (survives app crashes, not OS/power loss) for
+    # faster writes — standard pairing with WAL mode.
+    cursor.execute("PRAGMA busy_timeout=5000")
+    cursor.execute("PRAGMA synchronous=NORMAL")
     cursor.close()
 
 
