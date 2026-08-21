@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<div class="field">
+  <label>Theme</label>
+  <div class="menu-list">
+    <label><input type="radio" name="theme" value="system" onchange="setTheme('system')" /> System</label>
+    <label><input type="radio" name="theme" value="light" onchange="setTheme('light')" /> Light</label>
+    <label><input type="radio" name="theme" value="dark" onchange="setTheme('dark')" /> Dark</label>
+  </div>
+</div>
+<script>
+  (function () {
+    var stored = localStorage.getItem('dq_theme') || 'system'
+    document.querySelectorAll('input[name="theme"]').forEach(function (r) {
+      r.checked = r.value === stored
+    })
+  })()
+
+  function setTheme(theme) {
+    if (theme === 'system') {
+      localStorage.removeItem('dq_theme')
+      document.documentElement.removeAttribute('data-theme')
+    } else {
+      localStorage.setItem('dq_theme', theme)
+      document.documentElement.setAttribute('data-theme', theme)
+    }
+  }
+</script>
+{% endblock %}

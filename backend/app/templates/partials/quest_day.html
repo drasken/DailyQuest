@@ -1,0 +1,34 @@
+{% if not daily_quest %}
+<h1>No active Main Quest</h1>
+<p class="muted">Nothing here yet.</p>
+<p><a href="/quest/new">Start a new Main Quest</a></p>
+{% else %}
+<h1>{{ character.name }} &mdash; Day {{ daily_quest.day_number }}</h1>
+<p class="muted">
+  Damage taken: {{ character.hp }}/3 &middot; Level {{ character.level }} &middot;
+  Gold Coins this week: {{ week_gold_coins }}
+</p>
+<p id="autosave-error" class="muted" hidden>Failed to save &mdash; check your connection and try again.</p>
+
+<div class="field">
+  <label for="mission">Today's mission</label>
+  <textarea
+    id="mission"
+    name="mission_text"
+    class="autosave"
+    rows="2"
+    placeholder="What is today's scene?"
+    hx-patch="/daily-quests/{{ daily_quest.id }}"
+    hx-trigger="change"
+    hx-swap="none"
+  >{{ daily_quest.mission_text }}</textarea>
+</div>
+
+{% for task in daily_quest.tasks %}
+{% include "partials/task_row.html" %}
+{% endfor %}
+
+<form hx-post="/daily-quests/{{ daily_quest.id }}/close" hx-target="#quest-content" hx-swap="innerHTML">
+  <button id="close-day-button" type="submit">Close Day</button>
+</form>
+{% endif %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}New Main Quest{% endblock %}
+{% block content %}
+<h1>New Main Quest</h1>
+<form method="post" action="/quest/new">
+  <div class="field">
+    <label for="character_name">Character name</label>
+    <input id="character_name" name="character_name" type="text" maxlength="100" required />
+  </div>
+  <div class="field">
+    <label for="character_description">Character description</label>
+    <textarea id="character_description" name="character_description" maxlength="1000" rows="3"></textarea>
+  </div>
+  <div class="field">
+    <label for="objective">Main Quest objective</label>
+    <textarea id="objective" name="objective" maxlength="1000" rows="3" required></textarea>
+  </div>
+  <div class="field">
+    <label for="major_award">Major Award</label>
+    <input id="major_award" name="major_award" type="text" maxlength="255" required />
+  </div>
+  <div class="field">
+    <label for="minor_award">Minor Award</label>
+    <input id="minor_award" name="minor_award" type="text" maxlength="255" required />
+  </div>
+  {% if error %}<p class="muted">{{ error }}</p>{% endif %}
+  <button type="submit">Begin</button>
+</form>
+{% endblock %}

@@ -1,0 +1,25 @@
+<div class="task-row" id="task-row-{{ task.id }}">
+  <input
+    type="checkbox"
+    class="autosave"
+    name="completed"
+    {% if task.completed %}checked{% endif %}
+    hx-patch="/tasks/{{ task.id }}"
+    hx-trigger="change"
+    hx-include="closest .task-row"
+    hx-target="closest .task-row"
+    hx-swap="outerHTML"
+  />
+  <input
+    type="text"
+    class="autosave"
+    name="text"
+    value="{{ task.text }}"
+    placeholder="Task"
+    hx-patch="/tasks/{{ task.id }}"
+    hx-trigger="change"
+    hx-include="closest .task-row"
+    hx-target="closest .task-row"
+    hx-swap="outerHTML"
+  />
+</div>

@@ -1,23 +1,20 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
 from app.db import get_db
 from app.models.character import Character
 from app.models.daily_quest import DailyQuest
 from app.models.main_quest import MainQuest
 from app.models.sub_quest_result import SubQuestResult
 from app.models.user import User
-from app.schemas import LogOut
+from app.routes.deps import get_current_user
+from app.templates_config import templates
 
-router = APIRouter(prefix="/api/log", tags=["log"])
+router = APIRouter()
 
 
-@router.get("", response_model=LogOut)
-def get_log(
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
+@router.get("/log")
+def log_page(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     main_quest_ids = [
         row_id
         for (row_id,) in db.query(MainQuest.id)
@@ -51,8 +48,12 @@ def get_log(
         else []
     )
 
-    return LogOut(
-        daily_quests=daily_quests,
-        sub_quest_results=sub_quest_results,
-        main_quests=main_quests,
+    return templates.TemplateResponse(
+        request,
+        "log.html",
+        {
+            "daily_quests": daily_quests,
+            "sub_quest_results": sub_quest_results,
+            "main_quests": main_quests,
+        },
     )

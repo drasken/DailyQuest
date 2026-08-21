@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Main Quest{% endblock %}
+{% block content %}
+{% if character is none %}
+<h1>No active Main Quest</h1>
+<p class="muted">Nothing here yet.</p>
+<p><a href="/quest/new">Start a new Main Quest</a></p>
+{% else %}
+<div id="quest-content">
+  {% include "partials/quest_day.html" %}
+</div>
+<script>
+  (function () {
+    let pending = 0
+    function updateCloseButton() {
+      var btn = document.getElementById('close-day-button')
+      if (btn) btn.disabled = pending > 0
+    }
+    function isAutosave(el) {
+      return el && el.classList && el.classList.contains('autosave')
+    }
+    document.body.addEventListener('htmx:beforeRequest', function (e) {
+      if (isAutosave(e.target)) { pending++; updateCloseButton() }
+    })
+    document.body.addEventListener('htmx:afterRequest', function (e) {
+      if (isAutosave(e.target)) { pending = Math.max(0, pending - 1); updateCloseButton() }
+    })
+    function showError() {
+      var el = document.getElementById('autosave-error')
+      if (el) el.hidden = false
+    }
+    document.body.addEventListener('htmx:responseError', function (e) {
+      if (isAutosave(e.target)) showError()
+    })
+    document.body.addEventListener('htmx:sendError', function (e) {
+      if (isAutosave(e.target)) showError()
+    })
+  })()
+</script>
+{% endif %}
+{% endblock %}

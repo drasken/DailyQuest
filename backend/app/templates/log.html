@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Log{% endblock %}
+{% block content %}
+<h1>Log</h1>
+{% if not daily_quests %}
+<p class="muted">No closed Daily Quests yet.</p>
+{% endif %}
+
+{% if main_quests %}
+<section>
+  <h2>Main Quests</h2>
+  {% for mq in main_quests %}
+  <div class="log-entry">
+    <p>{{ mq.objective }} &mdash; <strong>{{ mq.status }}</strong></p>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if sub_quest_results %}
+<section>
+  <h2>Sub-Quests</h2>
+  {% for sq in sub_quest_results %}
+  <div class="log-entry">
+    <p>
+      Week {{ sq.week_number }}: {{ sq.gold_coins_sum }} Gold Coins &rarr;
+      {{ sq.platinum_coins_earned }} Platinum Coin(s){% if sq.hp_healed %}, healed 1 HP{% endif %}
+    </p>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if daily_quests %}
+<section>
+  <h2>Daily Quests</h2>
+  {% for dq in daily_quests %}
+  <div class="log-entry">
+    <p>Day {{ dq.day_number }} ({{ dq.date }}): {{ dq.mission_text or '(no mission recorded)' }}</p>
+    <p class="muted">
+      {% if dq.hp_damage_taken %}Failed &mdash; 1 HP damage{% else %}{{ dq.gold_coins_earned }} Gold Coin(s){% endif %}
+    </p>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

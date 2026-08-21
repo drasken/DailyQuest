@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}DailyQuestRPG{% endblock %}
+{% block home_link %}{% endblock %}
+{% block content %}
+<h1>DailyQuestRPG</h1>
+<ul class="menu-list">
+  {% if has_active_quest %}
+  <li><a class="menu-button" href="/quest">Continue Main Quest</a></li>
+  {% else %}
+  <li><a class="menu-button" href="/quest/new">Start New Main Quest</a></li>
+  {% endif %}
+  <li><a class="menu-button" href="/log">Log</a></li>
+  <li><a class="menu-button" href="/settings">Settings</a></li>
+  <li><a class="menu-button" href="/about">About</a></li>
+</ul>
+{% endblock %}

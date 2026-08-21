@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{% block title %}DailyQuestRPG{% endblock %}</title>
+    <link rel="icon" href="/static/favicon.ico" />
+    <link rel="manifest" href="/static/manifest.json" />
+    <link rel="stylesheet" href="/static/style.css" />
+    <script>
+      // Applied before paint to avoid a flash of the wrong theme.
+      (function () {
+        var stored = localStorage.getItem('dq_theme')
+        if (stored) document.documentElement.setAttribute('data-theme', stored)
+      })()
+    </script>
+    <script src="/static/htmx.min.js" defer></script>
+  </head>
+  <body>
+    <main>
+      {% block content %}{% endblock %}
+      {% block home_link %}<p><a href="/">Home</a></p>{% endblock %}
+    </main>
+  </body>
+</html>

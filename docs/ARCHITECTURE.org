@@ -17,9 +17,9 @@ the full policy, which also applies to all documentation going forward.
 
 * System Overview
 
-  +--------------------+        HTTPS         +----------------------+
-  |     Vue 3 PWA      | <-------------------> |   FastAPI backend    |
-  |    (frontend/)     |   JSON over REST      |   (backend/app/)     |
+  +--------------------+   HTML pages + htmx   +----------------------+
+  |  Browser (any)     | <-------------------> |   FastAPI backend    |
+  |  Jinja2-rendered   |   fragment requests    |   (backend/app/)     |
   +--------------------+                       +-----------+----------+
                                                             |
                                                             | SQLAlchemy ORM
@@ -28,40 +28,53 @@ the full policy, which also applies to all documentation going forward.
                                                   |  SQLite (WAL mode)   |
                                                   +----------------------+
 
-Deployment: a single Docker image serves both the API and the built Vue
-static assets (via FastAPI's =StaticFiles=), self-hosted behind a Cloudflare
-Tunnel — no inbound ports opened, no third-party BaaS. See =CLAUDE.md= for
-the full stack rationale (why each choice was made, what alternatives were
-ruled out and why).
+No separate frontend process or build step: the backend renders full HTML
+pages directly (Jinja2 templates in =backend/app/templates/=), and htmx
+(self-hosted, =backend/app/static/htmx.min.js=) drives the small amount of
+dynamic behavior (autosave, close-day) by requesting HTML fragments, not
+JSON. Deployment: a single Docker image (single-stage build — no Node stage)
+serves everything, self-hosted behind a Cloudflare Tunnel — no inbound
+ports opened, no third-party BaaS. See =CLAUDE.md= for the full stack
+rationale (why each choice was made, what alternatives were ruled out and
+why, including the superseded Vue 3 SPA from Phase 1–2).
 
 * Core Data Flow
 
 The app has one central ritual — closing a Daily Quest — that everything
 else supports. Walked through end to end:
 
-1. *Identity bootstrap.* On first load, the Vue app generates a random
-   device token, stores it locally, and sends it as an identifying header on
-   every API request. The backend looks up or creates a =User= row for that
-   token. No registration screen is involved for the default path. MVP
-   simplification: the backend trusts the token as an opaque bearer
-   identifier with no cryptographic signing (=backend/app/api/deps.py=) —
-   there is no password to protect yet, so a signed JWT adds no real
-   security value until the email/password upgrade path is actually built.
+1. *Identity bootstrap.* =SessionMiddleware= (=backend/app/session_middleware.py=)
+   runs on every request, before routing. It reads the =dq_session= cookie,
+   looks up the =Session= row, and — if missing or expired — transparently
+   creates a new anonymous =User= + =Session= (long-lived, ~1 year, refreshed
+   on every visit). The resolved =User= is stashed on =request.state.user= for
+   route handlers to read via the =get_current_user= dependency
+   (=backend/app/routes/deps.py=). No registration screen is involved for the
+   default path. This has to be middleware, not a plain dependency: FastAPI
+   only merges a dependency's =response.set_cookie()= onto the final response
+   when a route returns a plain dict/model, and every route here returns a
+   =TemplateResponse=/=RedirectResponse= directly — a dependency-based
+   attempt at this silently failed to set the cookie (confirmed via a
+   minimal repro during Phase 3). The session token is a plain opaque
+   value, not a JWT — there's no password to protect yet, and no
+   distributed-system reason to prefer a signed stateless token over a
+   simple DB-backed one.
 
 2. *Character & Main Quest setup* (=/quest/new=). The user fills in the
    Character (name, description) and the Main Quest (objective, Major
-   Award text, Minor Award text). This creates one =Character= row and one
-   =MainQuest= row (status = "active").
+   Award text, Minor Award text) via an HTML form (POST, redirect on
+   success). This creates one =Character= row and one =MainQuest= row
+   (status = "active").
 
-3. *Daily Quest cycle* (=/quest=). Each day the app shows the current open
+3. *Daily Quest cycle* (=/quest=). Each day the app renders the current open
    =DailyQuest= and its up to 10 =Task= rows for the user to define and
-   check off. This part is plain CRUD — the rules engine is not involved
-   yet.
+   check off. Task/mission edits autosave via htmx (=PATCH= requests
+   returning HTML fragments) — the rules engine is not involved yet.
 
-4. *Closing a day* — the core of the ritual. The user taps "close day". The
-   API layer counts completed tasks and calls
+4. *Closing a day* — the core of the ritual. The user taps "close day" (an
+   htmx =POST=). The route handler counts completed tasks and calls
    =rules.close_daily_quest(tasks_completed)=, a pure function that returns
-   gold coins earned and whether HP damage was taken. The API then:
+   gold coins earned and whether HP damage was taken. The handler then:
    - persists that result onto the =DailyQuest= row,
    - applies HP damage to =Character.hp= if any, and checks
      =rules.is_dead(...)=,
@@ -81,6 +94,7 @@ else supports. Walked through end to end:
 * Data Model
 
 #+BEGIN_EXAMPLE
+User 1---* Session
 User 1---* Character 1---* MainQuest 1---* DailyQuest 1---* Task
                                 |
                                 +---------* SubQuestResult
@@ -88,7 +102,8 @@ User 1---* Character 1---* MainQuest 1---* DailyQuest 1---* Task
 
 | Entity            | Key fields                                                                    |
 |-------------------+--------------------------------------------------------------------------------|
-| User              | device_token, optional email, optional password_hash                         |
+| User              | optional email, optional password_hash                                       |
+| Session           | user_id, expires_at (opaque token as PK, carried by an HttpOnly cookie)      |
 | Character         | name, description, level, hp (0-3 damage taken)                              |
 | MainQuest         | objective, major_award, minor_award, start_date, status                      |
 | DailyQuest        | day_number (1-28), date, mission_text, gold_coins_earned, hp_damage_taken, status |
@@ -102,33 +117,38 @@ Full field-level detail lives in the SQLAlchemy model classes themselves
 
 ** Backend (=backend/app/=)
 
-| Module        | Responsibility                                                                 |
-|---------------+---------------------------------------------------------------------------------|
-| main.py       | FastAPI app entrypoint; mounts the built frontend as static files; startup table creation |
-| db.py         | SQLAlchemy engine/session setup, WAL mode pragma                              |
-| models/       | One file per entity, ORM mapping only — no business logic                     |
-| core/rules.py | The entire rules engine. Pure, no DB access, unit-tested directly against the original PDF's worked example and every threshold |
-| api/          | HTTP route handlers (=main_quests.py=, =daily_quests.py=, =log.py=, =deps.py=) — the only layer allowed to call both =models/= and =core/rules.py= together |
-| schemas.py    | Pydantic request/response models, kept separate from the ORM models (single module, not a package — split later if it grows) |
+| Module                  | Responsibility                                                                 |
+|-------------------------+---------------------------------------------------------------------------------|
+| main.py                 | FastAPI app entrypoint; registers the session middleware, mounts =/static=, startup table creation |
+| session_middleware.py   | Owns the session cookie's entire lifecycle (create/refresh/expire) — see Core Data Flow, step 1 |
+| db.py                   | SQLAlchemy engine/session setup, WAL mode pragma                              |
+| models/                 | One file per entity, ORM mapping only — no business logic                     |
+| core/rules.py           | The entire rules engine. Pure, no DB access, unit-tested directly against the original PDF's worked example and every threshold |
+| routes/                 | HTTP route handlers (=main_quest.py=, =daily_quest.py=, =log.py=, =pages.py=, =deps.py=) — render Jinja2 templates or HTML fragments directly off the ORM, the only layer allowed to call both =models/= and =core/rules.py= together |
+| templates_config.py     | The shared =Jinja2Templates= instance, imported by every route module         |
+| templates/               | Full-page templates (=base.html= + one per screen) and =templates/partials/= (htmx fragment responses: a task row, the close-day result) |
+| static/                 | Hand-authored CSS, self-hosted =htmx.min.js=, web manifest, favicon — tracked in git, not a build artifact |
 
-** Frontend (=frontend/src/=)
+There is no more =schemas.py= / Pydantic response-model layer — without a
+JSON API there's no serialization boundary to define; Jinja2 renders
+straight off ORM objects and rules-engine dataclasses, and form input
+constraints live directly on =Form(...)= parameters.
 
-| Module                | Responsibility                                                          |
-|------------------------+--------------------------------------------------------------------------|
-| router/                | Route table — single source of truth for what screens exist            |
-| views/                 | One component per screen/route, page-level only                        |
-| App.vue                | Root shell (currently just a =RouterView=)                             |
-| services/api.js        | Thin fetch wrapper: device-token bootstrap, JSON in/out, one function per endpoint |
-| services/theme.js      | Light/dark/system theme toggle, persisted to =localStorage=            |
-| stores/ (planned)      | Only introduced once cross-view shared state actually needs it (no Pinia yet — added when needed, not preemptively) |
+** Frontend
+
+There is no separate frontend directory or build step (Phase 3 dropped the
+Vue/Vite SPA — see =CLAUDE.md= for why). "Frontend" is =backend/app/templates/=
+and =backend/app/static/=, listed above.
 
 * Key Design Decisions
 
 Full rationale (including alternatives considered and ruled out) lives in
 =CLAUDE.md=. Summary of what's locked:
 
-- Frontend: Vue 3 + Vite, plain JavaScript, PWA (not React Native / Flutter /
-  native — avoids any Mac dependency for iOS builds)
+- Frontend (Phase 3, current): server-rendered Jinja2 templates + htmx, plain
+  CSS, no build step. Superseded the Phase 1–2 Vue 3 + Vite SPA — hard for
+  the user to reason about, and its PWA-offline rationale turned out not to
+  be achievable without a much bigger rearchitecture that wasn't worth it.
 - UI style (v1.0, locked): plain textual/journal UI — lists, text, forms,
   checkboxes. No illustrations, avatar rendering, fantasy-landscape
   backdrops, or HUD-style stat panels. Deliberately supersedes the
@@ -138,8 +158,11 @@ Full rationale (including alternatives considered and ruled out) lives in
 - Database: SQLite + WAL now, Postgres-compatible ORM usage for a low-risk
   future migration; Alembic deferred until the schema needs its first real
   migration
-- Auth: anonymous device-token by default, optional email+password upgrade
-  later — zero-friction onboarding
+- Auth: anonymous, persistent-by-default identity via a server-side
+  =Session= table + HttpOnly cookie (not a JWT — no distributed system here
+  to justify one). Registered accounts and an explicit non-persistent guest
+  mode are both deferred, but the mechanism already works identically for
+  either.
 - Hosting: self-hosted (mini-PC, VLAN, Cloudflare Tunnel, personal-site
   subdomain) — no vendor lock-in, no monthly cost
 - Rules: original PDF's exact thresholds; presentation's terminology
@@ -153,9 +176,9 @@ Not in MVP, matching the README's own note on future mini-tools and the
 user's presentation's "future improvements" slide: app-generated
 loot/equipment, per-Daily-Quest narrative auto-generation, Party/co-op,
 in-app Shop, cross-Main-Quest storyline, dice-roller utility. Also not yet
-built (in-scope for MVP, just not implemented yet): the frontend UI is
-still functional-but-plain (textual/journal style, no theming polish
-beyond dark/light) and email/password account upgrade.
+built (in-scope eventually, just not implemented yet): email/password
+registration/login, and an explicit non-persistent "Try as Guest" demo mode
+— the =User=/=Session= model already supports both without redesign.
 
 * Documentation Conventions
 
