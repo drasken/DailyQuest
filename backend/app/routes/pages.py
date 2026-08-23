@@ -18,7 +18,7 @@ def home(request: Request, user: User = Depends(get_current_user), db: Session =
 
 @router.get("/settings")
 def settings_page(request: Request, user: User = Depends(get_current_user)):
-    return templates.TemplateResponse(request, "settings.html", {})
+    return templates.TemplateResponse(request, "settings.html", {"user": user})
 
 
 @router.get("/about")

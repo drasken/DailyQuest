@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Welcome{% endblock %}
+{% block home_link %}{% endblock %}
+{% block content %}
+<h1>DailyQuestRPG</h1>
+<p class="muted">A mobile port of the solo journaling RPG "Daily Quests".</p>
+<ul class="menu-list">
+  <li>
+    <form method="post" action="/welcome/guest">
+      <button type="submit" class="menu-button">Continue as Guest</button>
+    </form>
+  </li>
+  <li><a class="menu-button" href="/login">Log In</a></li>
+</ul>
+{% endblock %}

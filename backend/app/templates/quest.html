@@ -16,24 +16,30 @@
       var btn = document.getElementById('close-day-button')
       if (btn) btn.disabled = pending > 0
     }
-    function isAutosave(el) {
-      return el && el.classList && el.classList.contains('autosave')
+    function hasClass(el, cls) {
+      return !!(el && el.classList && el.classList.contains(cls))
     }
     document.body.addEventListener('htmx:beforeRequest', function (e) {
-      if (isAutosave(e.target)) { pending++; updateCloseButton() }
+      if (hasClass(e.target, 'autosave')) { pending++; updateCloseButton() }
     })
     document.body.addEventListener('htmx:afterRequest', function (e) {
-      if (isAutosave(e.target)) { pending = Math.max(0, pending - 1); updateCloseButton() }
+      if (hasClass(e.target, 'autosave')) { pending = Math.max(0, pending - 1); updateCloseButton() }
     })
     function showError() {
       var el = document.getElementById('autosave-error')
       if (el) el.hidden = false
     }
+    // Both individual autosave fields and the Close Day form itself should
+    // surface a visible error on failure — a silent failure here previously
+    // meant tapping Close Day just appeared to do nothing.
+    function reportsErrors(el) {
+      return hasClass(el, 'autosave') || hasClass(el, 'reports-errors')
+    }
     document.body.addEventListener('htmx:responseError', function (e) {
-      if (isAutosave(e.target)) showError()
+      if (reportsErrors(e.target)) showError()
     })
     document.body.addEventListener('htmx:sendError', function (e) {
-      if (isAutosave(e.target)) showError()
+      if (reportsErrors(e.target)) showError()
     })
   })()
 </script>

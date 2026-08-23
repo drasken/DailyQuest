@@ -10,6 +10,35 @@
     <label><input type="radio" name="theme" value="dark" onchange="setTheme('dark')" /> Dark</label>
   </div>
 </div>
+
+{% if user.email %}
+<h2>Account</h2>
+{% if credentials_added %}<p class="muted">Credentials added.</p>{% endif %}
+<p class="muted">Logged in as {{ user.email }}.</p>
+<form method="post" action="/logout">
+  <button type="submit">Log Out</button>
+</form>
+{% else %}
+<h2>Add login credentials</h2>
+<p class="muted">Add an email and password so you can reach this same progress from another device.</p>
+<form method="post" action="/settings/add-credentials">
+  <div class="field">
+    <label for="cred-email">Email</label>
+    <input id="cred-email" name="email" type="email" maxlength="255" required />
+  </div>
+  <div class="field">
+    <label for="cred-password">Password</label>
+    <input id="cred-password" name="password" type="password" minlength="8" maxlength="255" required />
+  </div>
+  <div class="field">
+    <label for="cred-confirm">Confirm password</label>
+    <input id="cred-confirm" name="confirm_password" type="password" minlength="8" maxlength="255" required />
+  </div>
+  {% if error %}<p class="muted">{{ error }}</p>{% endif %}
+  <button type="submit">Add credentials</button>
+</form>
+{% endif %}
+
 <script>
   (function () {
     var stored = localStorage.getItem('dq_theme') || 'system'

@@ -101,8 +101,18 @@ proxy =/api= calls through to the backend, so no CORS setup is needed.
 
 ** Resetting local data
 
-The backend creates =backend/dailyquest.db= (a SQLite file) on first run.
-Delete it at any time to wipe all data and start fresh.
+If you're running Option A/B above directly (=uvicorn=), the backend creates
+=backend/dailyquest.db= (a SQLite file) on first run — delete it at any time
+to wipe all data and start fresh.
+
+If you're running via Docker/Podman Compose instead, the database lives in
+the named =dqdata= volume, not on disk directly:
+
+#+BEGIN_SRC sh
+podman-compose down          # or: docker compose down
+podman volume rm dailyquestrpg_dqdata   # confirm the exact name: podman volume ls
+podman-compose up -d --build
+#+END_SRC
 
 ** Running the backend test suite
 

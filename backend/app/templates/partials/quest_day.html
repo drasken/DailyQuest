@@ -28,7 +28,7 @@
 {% include "partials/task_row.html" %}
 {% endfor %}
 
-<form hx-post="/daily-quests/{{ daily_quest.id }}/close" hx-target="#quest-content" hx-swap="innerHTML">
+<form class="reports-errors" hx-post="/daily-quests/{{ daily_quest.id }}/close" hx-target="#quest-content" hx-swap="innerHTML">
   <button id="close-day-button" type="submit">Close Day</button>
 </form>
 {% endif %}

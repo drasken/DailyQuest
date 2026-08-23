@@ -44,21 +44,31 @@ The app has one central ritual — closing a Daily Quest — that everything
 else supports. Walked through end to end:
 
 1. *Identity bootstrap.* =SessionMiddleware= (=backend/app/session_middleware.py=)
-   runs on every request, before routing. It reads the =dq_session= cookie,
-   looks up the =Session= row, and — if missing or expired — transparently
-   creates a new anonymous =User= + =Session= (long-lived, ~1 year, refreshed
-   on every visit). The resolved =User= is stashed on =request.state.user= for
-   route handlers to read via the =get_current_user= dependency
-   (=backend/app/routes/deps.py=). No registration screen is involved for the
-   default path. This has to be middleware, not a plain dependency: FastAPI
-   only merges a dependency's =response.set_cookie()= onto the final response
-   when a route returns a plain dict/model, and every route here returns a
+   runs on every request, before routing. It reads the =dq_session= cookie and
+   looks up the =Session= row. If missing or expired, the request is
+   redirected (303) to =/welcome= unless its path is public (=/welcome=,
+   =/welcome/guest=, =/login=, =/health=, =/static/*=) — there is no more
+   silent auto-creation of an identity. =/welcome= offers "Continue as Guest"
+   (=POST /welcome/guest=: creates a fresh anonymous =User= + =Session=,
+   ~1 year sliding TTL) or "Log In" (=/login=: creates a *new* =Session= for
+   this browser pointing at an existing =User=, ~30 day sliding TTL — shorter
+   because there's a real credential to re-login with, unlike Guest). The
+   resolved =User= is stashed on =request.state.user=; route handlers read it
+   via the =get_current_user= dependency (=backend/app/routes/deps.py=), which
+   *re-fetches* the user through the route's own DB session rather than
+   returning the middleware's copy — that copy's session is already closed by
+   the time a route runs, so mutating and committing it directly silently
+   persists nothing (hit this for real building the credentials-upgrade
+   route). Registering is done in place, from Settings, on an existing Guest
+   session — there's no separate from-scratch signup flow. The session token
+   is a plain opaque value, not a JWT — no distributed-system reason to
+   prefer a signed stateless token over a simple DB-backed one. Cookie-setting
+   has to happen in this middleware, not a plain dependency: FastAPI only
+   merges a dependency's =response.set_cookie()= onto the final response when
+   a route returns a plain dict/model, and every route here returns a
    =TemplateResponse=/=RedirectResponse= directly — a dependency-based
-   attempt at this silently failed to set the cookie (confirmed via a
-   minimal repro during Phase 3). The session token is a plain opaque
-   value, not a JWT — there's no password to protect yet, and no
-   distributed-system reason to prefer a signed stateless token over a
-   simple DB-backed one.
+   attempt at this silently failed to set the cookie (confirmed via a minimal
+   repro during Phase 3).
 
 2. *Character & Main Quest setup* (=/quest/new=). The user fills in the
    Character (name, description) and the Main Quest (objective, Major
@@ -124,7 +134,7 @@ Full field-level detail lives in the SQLAlchemy model classes themselves
 | db.py                   | SQLAlchemy engine/session setup, WAL mode pragma                              |
 | models/                 | One file per entity, ORM mapping only — no business logic                     |
 | core/rules.py           | The entire rules engine. Pure, no DB access, unit-tested directly against the original PDF's worked example and every threshold |
-| routes/                 | HTTP route handlers (=main_quest.py=, =daily_quest.py=, =log.py=, =pages.py=, =deps.py=) — render Jinja2 templates or HTML fragments directly off the ORM, the only layer allowed to call both =models/= and =core/rules.py= together |
+| routes/                 | HTTP route handlers (=auth.py=, =main_quest.py=, =daily_quest.py=, =log.py=, =pages.py=, =deps.py=) — render Jinja2 templates or HTML fragments directly off the ORM, the only layer allowed to call both =models/= and =core/rules.py= together. =auth.py= owns =/welcome=, =/login=, =/logout=, and the Settings credentials-upgrade route |
 | templates_config.py     | The shared =Jinja2Templates= instance, imported by every route module         |
 | templates/               | Full-page templates (=base.html= + one per screen) and =templates/partials/= (htmx fragment responses: a task row, the close-day result) |
 | static/                 | Hand-authored CSS, self-hosted =htmx.min.js=, web manifest, favicon — tracked in git, not a build artifact |
@@ -158,11 +168,11 @@ Full rationale (including alternatives considered and ruled out) lives in
 - Database: SQLite + WAL now, Postgres-compatible ORM usage for a low-risk
   future migration; Alembic deferred until the schema needs its first real
   migration
-- Auth: anonymous, persistent-by-default identity via a server-side
-  =Session= table + HttpOnly cookie (not a JWT — no distributed system here
-  to justify one). Registered accounts and an explicit non-persistent guest
-  mode are both deferred, but the mechanism already works identically for
-  either.
+- Auth: forced landing page (=/welcome=) — Continue as Guest (anonymous,
+  persistent, ~1yr sliding TTL) or Log In (email+password, ~30d sliding
+  TTL) — via a server-side =Session= table + HttpOnly cookie (not a JWT — no
+  distributed system here to justify one). Registering upgrades the current
+  Guest session in place from Settings; no separate signup flow.
 - Hosting: self-hosted (mini-PC, VLAN, Cloudflare Tunnel, personal-site
   subdomain) — no vendor lock-in, no monthly cost
 - Rules: original PDF's exact thresholds; presentation's terminology
@@ -175,10 +185,9 @@ Full rationale (including alternatives considered and ruled out) lives in
 Not in MVP, matching the README's own note on future mini-tools and the
 user's presentation's "future improvements" slide: app-generated
 loot/equipment, per-Daily-Quest narrative auto-generation, Party/co-op,
-in-app Shop, cross-Main-Quest storyline, dice-roller utility. Also not yet
-built (in-scope eventually, just not implemented yet): email/password
-registration/login, and an explicit non-persistent "Try as Guest" demo mode
-— the =User=/=Session= model already supports both without redesign.
+in-app Shop, cross-Main-Quest storyline, dice-roller utility. Email/password
+login and Guest mode are now built (see Key Design Decisions and Core Data
+Flow above) — nothing account-related remains deferred at the moment.
 
 * Documentation Conventions
 
