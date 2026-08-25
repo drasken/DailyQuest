@@ -34,6 +34,11 @@ while making this project:
 See =docs/ARCHITECTURE.org= for how the system is designed; this section is
 just about getting it running.
 
+There is no separate frontend anymore (dropped in Phase 3 — see
+=docs/ARCHITECTURE.org=): the FastAPI backend renders the UI directly
+(Jinja2 templates + htmx), so there's no build step and no Node/npm
+dependency for local development at all.
+
 ** Prerequisites
 
 Fedora package names shown below; adjust for your distro. None of this is
@@ -41,63 +46,43 @@ preinstalled on a typical Fedora Workstation setup, so check each before
 assuming it's there.
 
 - Python 3.11+ and pip: ~sudo dnf install python3 python3-pip~
-- Node.js and npm: ~sudo dnf install nodejs npm~ (npm is *not* bundled with
-  a base Fedora install)
 - git: ~sudo dnf install git~ (usually already present)
-
-Docker is only needed for the eventual self-hosted deployment behind the
-Cloudflare Tunnel (see =docs/ARCHITECTURE.org=) — not for running or testing
-the app locally.
+- Podman + podman-compose, only needed for the Compose-based option below:
+  ~sudo dnf install podman podman-compose~
 
 ** First-time setup
 
 #+BEGIN_SRC sh
 git clone git@github.com:drasken/DailyQuest.git DailyQuestRPG
-cd DailyQuestRPG
-
-# Backend
-cd backend
+cd DailyQuestRPG/backend
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-cd ..
-
-# Frontend
-cd frontend
-npm install
-cd ..
 #+END_SRC
 
-** Option A: single process (closest to production; use this to test from your phone)
+** Option A: run directly with uvicorn
 
 #+BEGIN_SRC sh
-cd frontend
-npm run build
-rm -rf ../backend/app/static
-cp -r dist ../backend/app/static
-cd ../backend
+cd backend
 .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 #+END_SRC
 
 Visit =http://localhost:8000= on this machine, or
 =http://<this-machine's-LAN-IP>:8000= from any other device on the same
-network (find your IP with ~ip addr~ or ~hostname -I~). Re-run this whole
-block after any frontend change — it's a static build, not hot-reloading.
+network (find your IP with ~ip addr~ or ~hostname -I~). Since there's no
+build step, editing a template/route and reloading the browser is enough —
+no rebuild needed (=uvicorn= without =--reload= still requires restarting
+the process itself to pick up Python changes, though).
 
-** Option B: dev mode (two processes, hot-reload while editing)
+** Option B: run via Podman/Docker Compose (closer to the real deployment shape)
 
 #+BEGIN_SRC sh
-# Terminal 1
-cd backend
-.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
-
-# Terminal 2
-cd frontend
-npm run dev
+cp .env.example .env
+# edit .env: set JWT_SECRET to any random string (currently unused, but set it anyway)
+podman-compose up -d --build   # or: docker compose up -d --build
 #+END_SRC
 
-Visit =http://localhost:5173=, or the LAN IP Vite prints on startup —
-=frontend/vite.config.js= is already set to listen on all interfaces and
-proxy =/api= calls through to the backend, so no CORS setup is needed.
+Visit the same way as Option A. See "Resetting local data" below for how
+the database is stored differently in this mode.
 
 ** Resetting local data
 
