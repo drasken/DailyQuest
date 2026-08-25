@@ -6,25 +6,14 @@
 <p class="muted">Nothing here yet.</p>
 <p><a href="/quest/new">Start a new Main Quest</a></p>
 {% else %}
-<div id="quest-content">
+<div id="quest-content" hx-sync="this:queue all">
   {% include "partials/quest_day.html" %}
 </div>
 <script>
   (function () {
-    let pending = 0
-    function updateCloseButton() {
-      var btn = document.getElementById('close-day-button')
-      if (btn) btn.disabled = pending > 0
-    }
     function hasClass(el, cls) {
       return !!(el && el.classList && el.classList.contains(cls))
     }
-    document.body.addEventListener('htmx:beforeRequest', function (e) {
-      if (hasClass(e.target, 'autosave')) { pending++; updateCloseButton() }
-    })
-    document.body.addEventListener('htmx:afterRequest', function (e) {
-      if (hasClass(e.target, 'autosave')) { pending = Math.max(0, pending - 1); updateCloseButton() }
-    })
     function showError() {
       var el = document.getElementById('autosave-error')
       if (el) el.hidden = false

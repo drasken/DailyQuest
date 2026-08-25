@@ -3,6 +3,19 @@
 {% block home_link %}{% endblock %}
 {% block content %}
 <h1>DailyQuestRPG</h1>
+{% if user.email %}
+<p class="muted">
+  Logged in as {{ user.email }}.
+  <form method="post" action="/logout" style="display: inline">
+    <button type="submit">Log Out</button>
+  </form>
+</p>
+{% else %}
+<p class="muted">
+  Playing as Guest. <a href="/settings">Add login credentials</a> to save your
+  progress, or <a href="/login">Log In</a> to an existing account.
+</p>
+{% endif %}
 <ul class="menu-list">
   {% if has_active_quest %}
   <li><a class="menu-button" href="/quest">Continue Main Quest</a></li>

@@ -13,7 +13,7 @@ router = APIRouter()
 @router.get("/")
 def home(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     has_active_quest = active_main_quest_for(db, user) is not None
-    return templates.TemplateResponse(request, "home.html", {"has_active_quest": has_active_quest})
+    return templates.TemplateResponse(request, "home.html", {"has_active_quest": has_active_quest, "user": user})
 
 
 @router.get("/settings")
