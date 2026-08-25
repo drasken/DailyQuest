@@ -2,25 +2,17 @@
 {% block title %}Log{% endblock %}
 {% block content %}
 <h1>Log</h1>
-{% if not daily_quests %}
-<p class="muted">No closed Daily Quests yet.</p>
+{% if not sections %}
+<p class="muted">No Main Quests yet.</p>
 {% endif %}
 
-{% if main_quests %}
-<section>
-  <h2>Main Quests</h2>
-  {% for mq in main_quests %}
-  <div class="log-entry">
-    <p>{{ mq.objective }} &mdash; <strong>{{ mq.status }}</strong></p>
-  </div>
-  {% endfor %}
-</section>
-{% endif %}
+{% for section in sections %}
+<section class="log-section">
+  <h2>{{ section.main_quest.objective }} <span class="muted">&mdash; {{ section.main_quest.status }}</span></h2>
 
-{% if sub_quest_results %}
-<section>
-  <h2>Sub-Quests</h2>
-  {% for sq in sub_quest_results %}
+  {% if section.sub_quest_results %}
+  <h3>Sub-Quests</h3>
+  {% for sq in section.sub_quest_results %}
   <div class="log-entry">
     <p>
       Week {{ sq.week_number }}: {{ sq.gold_coins_sum }} Gold Coins &rarr;
@@ -28,13 +20,11 @@
     </p>
   </div>
   {% endfor %}
-</section>
-{% endif %}
+  {% endif %}
 
-{% if daily_quests %}
-<section>
-  <h2>Daily Quests</h2>
-  {% for dq in daily_quests %}
+  {% if section.daily_quests %}
+  <h3>Daily Quests</h3>
+  {% for dq in section.daily_quests %}
   <div class="log-entry">
     <p>Day {{ dq.day_number }} ({{ dq.date }}): {{ dq.mission_text or '(no mission recorded)' }}</p>
     <p class="muted">
@@ -42,6 +32,9 @@
     </p>
   </div>
   {% endfor %}
+  {% else %}
+  <p class="muted">No closed Daily Quests yet.</p>
+  {% endif %}
 </section>
-{% endif %}
+{% endfor %}
 {% endblock %}

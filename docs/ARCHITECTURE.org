@@ -115,7 +115,7 @@ User 1---* Character 1---* MainQuest 1---* DailyQuest 1---* Task
 | User              | optional email, optional password_hash                                       |
 | Session           | user_id, expires_at (opaque token as PK, carried by an HttpOnly cookie)      |
 | Character         | name, description, level, hp (0-3 damage taken)                              |
-| MainQuest         | objective, major_award, minor_award, start_date, status                      |
+| MainQuest         | objective, major_award, minor_award, start_date, created_at, status          |
 | DailyQuest        | day_number (1-28), date, mission_text, gold_coins_earned, hp_damage_taken, status |
 | Task              | text, completed, position (belongs to a DailyQuest, up to 10)                |
 | SubQuestResult    | week_number (1-4), gold_coins_sum, platinum_coins_earned, hp_healed          |

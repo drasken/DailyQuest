@@ -15,45 +15,38 @@ router = APIRouter()
 
 @router.get("/log")
 def log_page(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    main_quest_ids = [
-        row_id
-        for (row_id,) in db.query(MainQuest.id)
-        .join(Character, MainQuest.character_id == Character.id)
-        .filter(Character.user_id == user.id)
-        .all()
-    ]
-
-    daily_quests = (
-        db.query(DailyQuest)
-        .filter(DailyQuest.main_quest_id.in_(main_quest_ids), DailyQuest.status == "closed")
-        .order_by(DailyQuest.date.desc(), DailyQuest.day_number.desc())
-        .all()
-        if main_quest_ids
-        else []
-    )
-    sub_quest_results = (
-        db.query(SubQuestResult)
-        .filter(SubQuestResult.main_quest_id.in_(main_quest_ids))
-        .order_by(SubQuestResult.week_number.desc())
-        .all()
-        if main_quest_ids
-        else []
-    )
+    # Grouped by Main Quest (newest first) rather than one flat list per entity
+    # type — day/week numbers reset to 1 for every new Main Quest, so a flat
+    # list ordered only by day_number/week_number interleaves entries from
+    # different quests instead of keeping each quest's history together.
     main_quests = (
         db.query(MainQuest)
-        .filter(MainQuest.id.in_(main_quest_ids), MainQuest.status != "active")
-        .order_by(MainQuest.start_date.desc())
+        .join(Character, MainQuest.character_id == Character.id)
+        .filter(Character.user_id == user.id)
+        .order_by(MainQuest.created_at.desc())
         .all()
-        if main_quest_ids
-        else []
     )
 
-    return templates.TemplateResponse(
-        request,
-        "log.html",
-        {
-            "daily_quests": daily_quests,
-            "sub_quest_results": sub_quest_results,
-            "main_quests": main_quests,
-        },
-    )
+    sections = []
+    for main_quest in main_quests:
+        daily_quests = (
+            db.query(DailyQuest)
+            .filter(DailyQuest.main_quest_id == main_quest.id, DailyQuest.status == "closed")
+            .order_by(DailyQuest.day_number.desc())
+            .all()
+        )
+        sub_quest_results = (
+            db.query(SubQuestResult)
+            .filter(SubQuestResult.main_quest_id == main_quest.id)
+            .order_by(SubQuestResult.week_number.desc())
+            .all()
+        )
+        sections.append(
+            {
+                "main_quest": main_quest,
+                "daily_quests": daily_quests,
+                "sub_quest_results": sub_quest_results,
+            }
+        )
+
+    return templates.TemplateResponse(request, "log.html", {"sections": sections})

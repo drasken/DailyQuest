@@ -134,3 +134,20 @@ main {
 .log-entry:first-child {
   padding-top: 0;
 }
+
+.log-section {
+  margin-bottom: 2rem;
+  padding-bottom: 1rem;
+  border-bottom: 2px solid var(--color-border);
+}
+
+.log-section h2 {
+  font-size: 1.1rem;
+  margin-bottom: 0.75rem;
+}
+
+.log-section h3 {
+  font-size: 0.95rem;
+  color: var(--color-text-muted);
+  margin: 1rem 0 0.5rem;
+}
