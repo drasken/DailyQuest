@@ -5,16 +5,39 @@
 <div class="field">
   <label>Theme</label>
   <div class="menu-list">
-    <label><input type="radio" name="theme" value="system" onchange="setTheme('system')" /> System</label>
-    <label><input type="radio" name="theme" value="light" onchange="setTheme('light')" /> Light</label>
-    <label><input type="radio" name="theme" value="dark" onchange="setTheme('dark')" /> Dark</label>
+    <label><input type="radio" name="theme" value="system" /> System</label>
+    <label><input type="radio" name="theme" value="light" /> Light</label>
+    <label><input type="radio" name="theme" value="dark" /> Dark</label>
   </div>
 </div>
 
-{% if user.email %}
+{% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+{% if user.is_registered %}
 <h2>Account</h2>
-{% if credentials_added %}<p class="muted">Credentials added.</p>{% endif %}
 <p class="muted">Logged in as {{ user.email }}.</p>
+
+<h3>Change password</h3>
+<form method="post" action="/settings/change-password" class="account-form">
+  <div class="field">
+    <label for="current-password">Current password</label>
+    <input id="current-password" name="current_password" type="password" maxlength="72" autocomplete="current-password" required />
+  </div>
+  <div class="field">
+    <label for="new-password">New password</label>
+    <input id="new-password" name="new_password" type="password" minlength="8" maxlength="72" autocomplete="new-password" required />
+  </div>
+  <div class="field">
+    <label for="confirm-new-password">Confirm new password</label>
+    <input id="confirm-new-password" name="confirm_password" type="password" minlength="8" maxlength="72" autocomplete="new-password" required />
+  </div>
+  <button type="submit">Change password</button>
+</form>
+
+<form method="post" action="/settings/logout-others" class="account-form">
+  <button type="submit">Log out all other devices</button>
+</form>
 <form method="post" action="/logout">
   <button type="submit">Log Out</button>
 </form>
@@ -24,37 +47,17 @@
 <form method="post" action="/settings/add-credentials">
   <div class="field">
     <label for="cred-email">Email</label>
-    <input id="cred-email" name="email" type="email" maxlength="255" required />
+    <input id="cred-email" name="email" type="email" maxlength="255" autocomplete="username" required />
   </div>
   <div class="field">
     <label for="cred-password">Password</label>
-    <input id="cred-password" name="password" type="password" minlength="8" maxlength="255" required />
+    <input id="cred-password" name="password" type="password" minlength="8" maxlength="72" autocomplete="new-password" required />
   </div>
   <div class="field">
     <label for="cred-confirm">Confirm password</label>
-    <input id="cred-confirm" name="confirm_password" type="password" minlength="8" maxlength="255" required />
+    <input id="cred-confirm" name="confirm_password" type="password" minlength="8" maxlength="72" autocomplete="new-password" required />
   </div>
-  {% if error %}<p class="muted">{{ error }}</p>{% endif %}
   <button type="submit">Add credentials</button>
 </form>
 {% endif %}
-
-<script>
-  (function () {
-    var stored = localStorage.getItem('dq_theme') || 'system'
-    document.querySelectorAll('input[name="theme"]').forEach(function (r) {
-      r.checked = r.value === stored
-    })
-  })()
-
-  function setTheme(theme) {
-    if (theme === 'system') {
-      localStorage.removeItem('dq_theme')
-      document.documentElement.removeAttribute('data-theme')
-    } else {
-      localStorage.setItem('dq_theme', theme)
-      document.documentElement.setAttribute('data-theme', theme)
-    }
-  }
-</script>
 {% endblock %}

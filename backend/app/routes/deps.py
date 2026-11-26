@@ -1,4 +1,4 @@
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -6,17 +6,20 @@ from app.models.user import User
 
 
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
-    """Re-fetch the current user via *this request's own* DB session rather
-    than returning the object the session middleware already loaded.
+    """The signed-in user, loaded through *this request's own* DB session so
+    routes can mutate and commit it. (SessionMiddleware only resolves the
+    user id; it never hands ORM objects across sessions.)
 
-    The middleware (app/session_middleware.py) resolves the user using its
-    own short-lived SessionLocal() instance, which is closed before the route
-    even runs. Reading a scalar attribute (user.id) off that detached object
-    is safe — SQLAlchemy retains already-loaded column values — but mutating
-    it and committing via a route's own `db` session silently does nothing:
-    the object isn't tracked by that session's unit of work, so the write
-    never gets flushed. Hit this for real with the add-credentials route.
-    Re-fetching here means whatever `get_current_user` returns is always
-    safe to mutate and commit within the route that requested it.
+    Redirects to /welcome if there's no user — normally impossible on
+    non-public paths, but e.g. an account deleted mid-request.
     """
-    return db.query(User).filter(User.id == request.state.user.id).first()
+    user = get_optional_user(request, db)
+    if user is None:
+        raise HTTPException(status_code=303, headers={"Location": "/welcome"})
+    return user
+
+
+def get_optional_user(request: Request, db: Session = Depends(get_db)) -> User | None:
+    """Like get_current_user, for public pages that adapt to a signed-in visitor."""
+    user_id = getattr(request.state, "user_id", None)
+    return db.get(User, user_id) if user_id else None

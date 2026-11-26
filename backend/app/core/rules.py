@@ -42,14 +42,25 @@ class SubQuestCloseResult:
     hp_healed: bool
 
 
-def close_sub_quest(
-    gold_coins_sum: int, last_three_tasks_completed: list[int]
-) -> SubQuestCloseResult:
+HEAL_STREAK_LENGTH = 3
+
+
+def has_perfect_streak(tasks_completed_by_day: list[int], length: int = HEAL_STREAK_LENGTH) -> bool:
+    """True if `length` consecutive entries are perfect (10/10) days."""
+    streak = 0
+    for count in tasks_completed_by_day:
+        streak = streak + 1 if count == TASKS_PER_DAILY_QUEST else 0
+        if streak >= length:
+            return True
+    return False
+
+
+def close_sub_quest(gold_coins_sum: int, week_tasks_completed: list[int]) -> SubQuestCloseResult:
     """Chapter 4: score a finished 7-day Sub-Quest.
 
-    `last_three_tasks_completed` is the tasks-completed count of the 3 most
-    recently closed Daily Quests, oldest first. Healing triggers on 3
-    consecutive perfect (10/10) days, independent of Sub-Quest boundaries.
+    `week_tasks_completed` is the tasks-completed count of each day of this
+    week, in day order. Healing (rule 4) triggers if ANY 3 consecutive days
+    within the week were perfect (10/10) — streaks don't span weeks.
     """
     if gold_coins_sum >= 20:
         platinum_coins_earned = 3
@@ -60,11 +71,10 @@ def close_sub_quest(
     else:
         platinum_coins_earned = 0
 
-    hp_healed = len(last_three_tasks_completed) == 3 and all(
-        count == TASKS_PER_DAILY_QUEST for count in last_three_tasks_completed
+    return SubQuestCloseResult(
+        platinum_coins_earned=platinum_coins_earned,
+        hp_healed=has_perfect_streak(week_tasks_completed),
     )
-
-    return SubQuestCloseResult(platinum_coins_earned=platinum_coins_earned, hp_healed=hp_healed)
 
 
 def is_dead(total_hp_damage: int) -> bool:
@@ -98,3 +108,13 @@ def is_sub_quest_boundary(day_number: int) -> bool:
 def is_main_quest_end(day_number: int) -> bool:
     """True on the day the whole Main Quest closes, i.e. day 28."""
     return day_number == DAILY_QUESTS_PER_MAIN_QUEST
+
+
+def week_number_for(day_number: int) -> int:
+    """Which Sub-Quest (1-4) a day (1-28) belongs to."""
+    return (day_number - 1) // DAILY_QUESTS_PER_SUB_QUEST + 1
+
+
+def week_start_day(day_number: int) -> int:
+    """First day number of the Sub-Quest containing `day_number`."""
+    return (week_number_for(day_number) - 1) * DAILY_QUESTS_PER_SUB_QUEST + 1

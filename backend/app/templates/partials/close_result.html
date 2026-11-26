@@ -1,3 +1,7 @@
+{% if already_closed_today %}
+<p class="notice">You've already closed a Daily Quest today. Come back tomorrow.</p>
+<p><a href="/quest">Continue</a></p>
+{% else %}
 {% if is_dead %}
 <h1>Main Quest concluded</h1>
 <p>Your PC has died. The Main Quest has failed.</p>
@@ -5,19 +9,20 @@
 <h1>Main Quest concluded</h1>
 {% if main_quest_result.success %}
 <p>
-  Success! You leveled up{% if main_quest_result.award %}, earning your
-  {{ 'Major' if main_quest_result.award == 'major' else 'Minor' }} Award{% endif %}.
+  Success! {{ character.name }} reached level {{ character.level }}{% if main_quest_result.award == 'major' %}
+  and earned the Major Award: {{ main_quest.major_award }}{% elif main_quest_result.award == 'minor' %}
+  and earned the Minor Award: {{ main_quest.minor_award }}{% endif %}.
 </p>
 {% else %}
 <p>The Main Quest ended without enough Platinum Coins to succeed.</p>
 {% endif %}
 {% else %}
 <p>
-  {% if daily_result.hp_damage_taken %}Took 1 HP damage.{% else %}Earned {{ daily_result.gold_coins_earned }} Gold Coin(s).{% endif %}
+  {% if daily_result.hp_damage_taken %}Took 1 wound.{% else %}Earned {{ daily_result.gold_coins_earned }} Gold Coin(s).{% endif %}
 </p>
 {% if sub_quest_result %}
 <p>
-  Sub-Quest complete: +{{ sub_quest_result.platinum_coins_earned }} Platinum Coin(s){% if sub_quest_result.hp_healed %}, 1 HP healed{% endif %}.
+  Sub-Quest complete: +{{ sub_quest_result.platinum_coins_earned }} Platinum Coin(s){% if sub_quest_result.hp_healed %}, 1 wound healed{% endif %}.
 </p>
 {% endif %}
 {% endif %}
@@ -26,4 +31,5 @@
 <p><a href="/quest/new">Start a new Main Quest</a></p>
 {% else %}
 <p><a href="/quest">Continue</a></p>
+{% endif %}
 {% endif %}

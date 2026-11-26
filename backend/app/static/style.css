@@ -151,3 +151,29 @@ main {
   color: var(--color-text-muted);
   margin: 1rem 0 0.5rem;
 }
+
+.inline-form {
+  display: inline;
+}
+
+.error {
+  color: #b3261e;
+}
+
+:root[data-theme='dark'] .error {
+  color: #f2b8b5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .error {
+    color: #f2b8b5;
+  }
+}
+
+.notice {
+  font-weight: 600;
+}
+
+.account-form {
+  margin-bottom: 1.5rem;
+}

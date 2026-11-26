@@ -4,6 +4,7 @@
 {% block content %}
 <h1>DailyQuestRPG</h1>
 <p class="muted">A mobile port of the solo journaling RPG "Daily Quests".</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
 <ul class="menu-list">
   <li>
     <form method="post" action="/welcome/guest">

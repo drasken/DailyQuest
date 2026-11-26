@@ -26,9 +26,9 @@
   <h3>Daily Quests</h3>
   {% for dq in section.daily_quests %}
   <div class="log-entry">
-    <p>Day {{ dq.day_number }} ({{ dq.date }}): {{ dq.mission_text or '(no mission recorded)' }}</p>
+    <p>Day {{ dq.day_number }} ({{ dq.closed_on }}): {{ dq.mission_text or '(no mission recorded)' }}</p>
     <p class="muted">
-      {% if dq.hp_damage_taken %}Failed &mdash; 1 HP damage{% else %}{{ dq.gold_coins_earned }} Gold Coin(s){% endif %}
+      {% if dq.hp_damage_taken %}Failed &mdash; 1 wound{% else %}{{ dq.gold_coins_earned }} Gold Coin(s){% endif %}
     </p>
   </div>
   {% endfor %}

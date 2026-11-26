@@ -7,16 +7,19 @@ from app.db import Base
 
 
 class Character(Base):
-    """The Player Character (PC)."""
+    """The Player Character (PC). One per user, reused across Main Quests so
+    the level carries over (PDF ch.5: "Update the PC data")."""
 
     __tablename__ = "characters"
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
     name: Mapped[str] = mapped_column(String)
     description: Mapped[str] = mapped_column(String, default="")
     level: Mapped[int] = mapped_column(Integer, default=1)
-    hp: Mapped[int] = mapped_column(Integer, default=0)  # accumulated damage, 0-3
+    hp: Mapped[int] = mapped_column(Integer, default=0)  # wounds (damage taken), 0-3
 
     user: Mapped["User"] = relationship(back_populates="characters")
-    main_quests: Mapped[list["MainQuest"]] = relationship(back_populates="character")
+    main_quests: Mapped[list["MainQuest"]] = relationship(
+        back_populates="character", cascade="all, delete-orphan", passive_deletes=True
+    )

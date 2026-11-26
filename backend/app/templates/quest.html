@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Main Quest{% endblock %}
 {% block content %}
-{% if character is none %}
+{% if main_quest is none %}
 <h1>No active Main Quest</h1>
 <p class="muted">Nothing here yet.</p>
 <p><a href="/quest/new">Start a new Main Quest</a></p>
@@ -9,28 +9,5 @@
 <div id="quest-content" hx-sync="this:queue all">
   {% include "partials/quest_day.html" %}
 </div>
-<script>
-  (function () {
-    function hasClass(el, cls) {
-      return !!(el && el.classList && el.classList.contains(cls))
-    }
-    function showError() {
-      var el = document.getElementById('autosave-error')
-      if (el) el.hidden = false
-    }
-    // Both individual autosave fields and the Close Day form itself should
-    // surface a visible error on failure — a silent failure here previously
-    // meant tapping Close Day just appeared to do nothing.
-    function reportsErrors(el) {
-      return hasClass(el, 'autosave') || hasClass(el, 'reports-errors')
-    }
-    document.body.addEventListener('htmx:responseError', function (e) {
-      if (reportsErrors(e.target)) showError()
-    })
-    document.body.addEventListener('htmx:sendError', function (e) {
-      if (reportsErrors(e.target)) showError()
-    })
-  })()
-</script>
 {% endif %}
 {% endblock %}

@@ -1,7 +1,7 @@
 import uuid
 from datetime import date
 
-from sqlalchemy import Boolean, Date, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Date, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -10,18 +10,29 @@ from app.db import Base
 
 
 class DailyQuest(Base):
-    """A single day (1-28) of a Main Quest: a mission plus up to 10 tasks."""
+    """A single day (1-28) of a Main Quest: a mission plus 10 tasks.
+
+    The unique (main_quest_id, day_number) constraint is the last line of
+    defense against a day being closed twice concurrently (which would
+    otherwise create a duplicate next day).
+    """
 
     __tablename__ = "daily_quests"
+    __table_args__ = (UniqueConstraint("main_quest_id", "day_number"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    main_quest_id: Mapped[str] = mapped_column(ForeignKey("main_quests.id"), index=True)
+    main_quest_id: Mapped[str] = mapped_column(ForeignKey("main_quests.id", ondelete="CASCADE"), index=True)
     day_number: Mapped[int] = mapped_column(Integer)  # 1-28
-    date: Mapped[date] = mapped_column(Date)
+    opened_on: Mapped[date] = mapped_column(Date)  # user's local date the day was created
+    status: Mapped[str] = mapped_column(String, default="open")
     mission_text: Mapped[str] = mapped_column(String, default="")
+    # Set when the day is closed:
+    closed_on: Mapped[date | None] = mapped_column(Date, nullable=True)  # user's local date; one close per date
+    tasks_completed: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 0-10
     gold_coins_earned: Mapped[int] = mapped_column(Integer, default=0)
     hp_damage_taken: Mapped[bool] = mapped_column(Boolean, default=False)
-    status: Mapped[str] = mapped_column(String, default="open")
 
     main_quest: Mapped["MainQuest"] = relationship(back_populates="daily_quests")
-    tasks: Mapped[list["Task"]] = relationship(back_populates="daily_quest", order_by="Task.position")
+    tasks: Mapped[list["Task"]] = relationship(
+        back_populates="daily_quest", order_by="Task.position", cascade="all, delete-orphan", passive_deletes=True
+    )

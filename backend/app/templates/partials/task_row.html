@@ -3,6 +3,7 @@
     type="checkbox"
     class="autosave"
     name="completed"
+    aria-label="Done"
     {% if task.completed %}checked{% endif %}
     hx-patch="/tasks/{{ task.id }}"
     hx-trigger="change"
@@ -14,8 +15,10 @@
     type="text"
     class="autosave"
     name="text"
+    maxlength="255"
     value="{{ task.text }}"
     placeholder="Task"
+    aria-label="Task"
     hx-patch="/tasks/{{ task.id }}"
     hx-trigger="change"
     hx-include="closest .task-row"

@@ -50,27 +50,34 @@ def test_close_daily_quest_rejects_out_of_range(invalid):
     ],
 )
 def test_close_sub_quest_platinum_thresholds(gold_sum, expected_platinum):
-    result = rules.close_sub_quest(gold_sum, last_three_tasks_completed=[])
+    result = rules.close_sub_quest(gold_sum, week_tasks_completed=[])
     assert result.platinum_coins_earned == expected_platinum
 
 
-def test_close_sub_quest_heals_on_three_consecutive_perfect_days():
-    result = rules.close_sub_quest(0, last_three_tasks_completed=[10, 10, 10])
-    assert result.hp_healed is True
+@pytest.mark.parametrize(
+    "week",
+    [
+        [10, 10, 10, 0, 0, 0, 0],  # streak at the start of the week
+        [0, 0, 10, 10, 10, 0, 0],  # in the middle
+        [0, 0, 0, 0, 10, 10, 10],  # at the end
+        [10, 10, 10, 10, 10, 10, 10],
+    ],
+)
+def test_close_sub_quest_heals_on_any_three_day_perfect_streak(week):
+    assert rules.close_sub_quest(0, week_tasks_completed=week).hp_healed is True
 
 
 @pytest.mark.parametrize(
-    "recent",
+    "week",
     [
-        [10, 10, 9],
-        [9, 10, 10],
+        [10, 10, 9, 10, 10, 9, 10],
+        [10, 0, 10, 0, 10, 0, 10],
         [10, 10],
         [],
     ],
 )
-def test_close_sub_quest_no_heal_without_three_consecutive_perfect_days(recent):
-    result = rules.close_sub_quest(0, last_three_tasks_completed=recent)
-    assert result.hp_healed is False
+def test_close_sub_quest_no_heal_without_three_consecutive_perfect_days(week):
+    assert rules.close_sub_quest(0, week_tasks_completed=week).hp_healed is False
 
 
 # --- Chapter 3, rule 6: death ---
@@ -117,3 +124,12 @@ def test_is_sub_quest_boundary(day_number, expected):
 @pytest.mark.parametrize("day_number, expected", [(28, True), (27, False), (7, False)])
 def test_is_main_quest_end(day_number, expected):
     assert rules.is_main_quest_end(day_number) == expected
+
+
+@pytest.mark.parametrize(
+    "day, week, start",
+    [(1, 1, 1), (7, 1, 1), (8, 2, 8), (14, 2, 8), (15, 3, 15), (28, 4, 22)],
+)
+def test_week_helpers(day, week, start):
+    assert rules.week_number_for(day) == week
+    assert rules.week_start_day(day) == start

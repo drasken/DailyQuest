@@ -3,10 +3,10 @@
 {% block home_link %}{% endblock %}
 {% block content %}
 <h1>DailyQuestRPG</h1>
-{% if user.email %}
+{% if user.is_registered %}
 <p class="muted">
   Logged in as {{ user.email }}.
-  <form method="post" action="/logout" style="display: inline">
+  <form method="post" action="/logout" class="inline-form">
     <button type="submit">Log Out</button>
   </form>
 </p>

@@ -1,4 +1,3 @@
-import uuid
 from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, String
@@ -8,17 +7,17 @@ from app.db import Base
 
 
 class Session(Base):
-    """An opaque server-side session token, carried by an HttpOnly cookie.
+    """A server-side login session.
 
-    Anonymous sessions get a long expiry (see routes/deps.py) since there's no
-    password to re-authenticate with if one lapses; registered-account
-    sessions (once login exists) would use a shorter, re-loggable TTL.
+    The browser's HttpOnly cookie holds a random token; only its SHA-256
+    (`token_hash`) is stored, so a leaked database or backup can't be used to
+    hijack sessions. Lifetime rules live in app/session_middleware.py.
     """
 
     __tablename__ = "sessions"
 
-    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
 
-    user: Mapped["User"] = relationship()
+    user: Mapped["User"] = relationship(back_populates="sessions")

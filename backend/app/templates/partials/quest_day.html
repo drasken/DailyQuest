@@ -4,20 +4,23 @@
 <p><a href="/quest/new">Start a new Main Quest</a></p>
 {% else %}
 <h1>{{ character.name }} &mdash; Day {{ daily_quest.day_number }}</h1>
+<p class="muted">{{ main_quest.objective }}</p>
 <p class="muted">
-  Damage taken: {{ character.hp }}/3 &middot; Level {{ character.level }} &middot;
-  Gold Coins this week: {{ week_gold_coins }}
+  Wounds: {{ character.hp }}/3 &middot; Level {{ character.level }} &middot;
+  Week {{ week_number }}: {{ week_gold_coins }} Gold Coin(s) &middot;
+  {{ platinum_coins }} Platinum Coin(s)
 </p>
-<p id="autosave-error" class="muted" hidden>Failed to save &mdash; check your connection and try again.</p>
+<p id="autosave-error" class="error" hidden>Failed to save &mdash; check your connection and try again.</p>
 
 <div class="field">
-  <label for="mission">Today's mission</label>
+  <label for="mission">{% if closed_today %}Tomorrow's{% else %}Today's{% endif %} mission</label>
   <textarea
     id="mission"
     name="mission_text"
     class="autosave"
     rows="2"
-    placeholder="What is today's scene?"
+    maxlength="2000"
+    placeholder="What is the scene?"
     hx-patch="/daily-quests/{{ daily_quest.id }}"
     hx-trigger="change"
     hx-swap="none"
@@ -28,6 +31,9 @@
 {% include "partials/task_row.html" %}
 {% endfor %}
 
+{% if closed_today %}
+<p class="notice">Today's Daily Quest is closed. Prepare Day {{ daily_quest.day_number }} and come back tomorrow to close it.</p>
+{% else %}
 <form
   class="reports-errors"
   hx-post="/daily-quests/{{ daily_quest.id }}/close"
@@ -37,4 +43,5 @@
 >
   <button id="close-day-button" type="submit">Close Day</button>
 </form>
+{% endif %}
 {% endif %}

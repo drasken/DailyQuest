@@ -2,13 +2,21 @@ services:
   app:
     build: .
     ports:
+      # Local testing from the LAN. In production behind the tunnel, use
+      # "127.0.0.1:8000:8000" (or remove `ports`): cloudflared reaches the app
+      # over the compose network, and nothing else should be able to spoof the
+      # proxy headers the app trusts.
       - "8000:8000"
     environment:
       - DATABASE_URL=sqlite:////app/data/dailyquest.db
-      - JWT_SECRET=${JWT_SECRET}
     volumes:
       - dqdata:/app/data
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
 
   # Exposes the app to the internet with no inbound ports opened on your router.
   # Create a tunnel in the Cloudflare Zero Trust dashboard, point it at

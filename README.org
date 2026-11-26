@@ -56,8 +56,12 @@ assuming it's there.
 git clone git@github.com:drasken/DailyQuest.git DailyQuestRPG
 cd DailyQuestRPG/backend
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r requirements-dev.txt   # runtime + test tools
 #+END_SRC
+
+Dependencies are pinned to exact versions in =backend/requirements.txt=
+(runtime) and =backend/requirements-dev.txt= (adds the test tools). Upgrade
+them deliberately: bump a version, run the tests, read the changelog.
 
 ** Option A: run directly with uvicorn
 
@@ -76,17 +80,30 @@ the process itself to pick up Python changes, though).
 ** Option B: run via Podman/Docker Compose (closer to the real deployment shape)
 
 #+BEGIN_SRC sh
-cp .env.example .env
-# edit .env: set JWT_SECRET to any random string (currently unused, but set it anyway)
+cp .env.example .env            # only TUNNEL_TOKEN matters, and only for deployment
 podman-compose up -d --build   # or: docker compose up -d --build
 #+END_SRC
 
 Visit the same way as Option A. See "Resetting local data" below for how
 the database is stored differently in this mode.
 
+** Database schema and migrations
+
+The schema is managed by Alembic and migrations run automatically when the
+app starts, so upgrading the code keeps your data. After changing a model,
+generate a new migration and review it before committing:
+
+#+BEGIN_SRC sh
+cd backend
+.venv/bin/alembic revision --autogenerate -m "describe the change"
+#+END_SRC
+
+A database created before migrations were introduced (2026-11-26) can't be
+upgraded: the app refuses to start and says so. Delete it once (see below).
+
 ** Resetting local data
 
-If you're running Option A/B above directly (=uvicorn=), the backend creates
+If you're running Option A above directly (=uvicorn=), the backend creates
 =backend/dailyquest.db= (a SQLite file) on first run — delete it at any time
 to wipe all data and start fresh.
 
@@ -105,4 +122,20 @@ podman-compose up -d --build
 cd backend
 .venv/bin/pytest
 #+END_SRC
+
+The suite covers the rules engine plus the real HTTP flows (auth, security
+protections, a full 28-day adventure) against a throwaway database.
+
+** Deploying behind the Cloudflare Tunnel
+
+- Uncomment the =cloudflared= service in =docker-compose.yml= and set
+  =TUNNEL_TOKEN= in =.env=.
+- Change the app's port mapping to ="127.0.0.1:8000:8000"= (or drop it): the
+  app trusts proxy headers, so it must only be reachable through the tunnel.
+- The app runs as a single process on purpose (login rate limits are kept
+  in memory). Don't add uvicorn workers or replicas.
+- Back up the =dqdata= volume; it holds the whole SQLite database.
+- In the Cloudflare dashboard, keep Rocket Loader, Email Address Obfuscation
+  and other HTML-rewriting features off for this hostname: they inject inline
+  scripts, which the app's Content-Security-Policy blocks by design.
 

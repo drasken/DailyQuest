@@ -5,11 +5,11 @@
 <form method="post" action="/quest/new">
   <div class="field">
     <label for="character_name">Character name</label>
-    <input id="character_name" name="character_name" type="text" maxlength="100" required />
+    <input id="character_name" name="character_name" type="text" maxlength="100" value="{{ character.name if character else '' }}" required />
   </div>
   <div class="field">
     <label for="character_description">Character description</label>
-    <textarea id="character_description" name="character_description" maxlength="1000" rows="3"></textarea>
+    <textarea id="character_description" name="character_description" maxlength="1000" rows="3">{{ character.description if character else '' }}</textarea>
   </div>
   <div class="field">
     <label for="objective">Main Quest objective</label>
@@ -23,7 +23,7 @@
     <label for="minor_award">Minor Award</label>
     <input id="minor_award" name="minor_award" type="text" maxlength="255" required />
   </div>
-  {% if error %}<p class="muted">{{ error }}</p>{% endif %}
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
   <button type="submit">Begin</button>
 </form>
 {% endblock %}
