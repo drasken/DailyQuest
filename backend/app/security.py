@@ -122,13 +122,40 @@ class RateLimiter:
     # cycling through random emails can't grow memory without bound.
     MAX_TRACKED_KEYS = 10_000
 
+    def _record(self, key: str, now: float) -> None:
+        if len(self._events) >= self.MAX_TRACKED_KEYS:
+            for stale in list(self._events):
+                self._prune(stale, now)
+        self._events[key].append(now)
+
     def hit(self, key: str) -> None:
         with self._lock:
+            self._record(key, time.monotonic())
+
+    def try_acquire(self, key: str) -> bool:
+        """Check and record in one locked step: True if this attempt fits in
+        the window (and is now counted), False if the limit is reached.
+
+        Use this *before* slow work such as bcrypt. Checking with
+        is_limited() and recording with hit() afterwards lets a burst of
+        concurrent requests all pass the check before any is recorded.
+        """
+        with self._lock:
             now = time.monotonic()
-            if len(self._events) >= self.MAX_TRACKED_KEYS:
-                for stale in list(self._events):
-                    self._prune(stale, now)
-            self._events[key].append(now)
+            if len(self._prune(key, now)) >= self.max_events:
+                return False
+            self._record(key, now)
+            return True
+
+    def release(self, key: str) -> None:
+        """Give back one slot taken by try_acquire (e.g. the attempt
+        succeeded, or a second limiter refused it)."""
+        with self._lock:
+            events = self._events.get(key)
+            if events:
+                events.pop()
+                if not events:
+                    del self._events[key]
 
     def reset(self, key: str) -> None:
         with self._lock:
@@ -146,8 +173,34 @@ login_failures_by_ip = RateLimiter(max_events=20, window_seconds=15 * 60)
 password_change_failures = RateLimiter(max_events=5, window_seconds=15 * 60)
 # Guest account creation per client IP (each one is a new DB user).
 guest_creations_by_ip = RateLimiter(max_events=10, window_seconds=60 * 60)
+# "Add credentials" attempts that reach the email-in-use check, per user and
+# per IP: that check tells whether an email is registered, so probing it
+# must be slow.
+credential_checks_by_user = RateLimiter(max_events=5, window_seconds=60 * 60)
+credential_checks_by_ip = RateLimiter(max_events=20, window_seconds=60 * 60)
 
-ALL_LIMITERS = (login_failures_by_email, login_failures_by_ip, password_change_failures, guest_creations_by_ip)
+ALL_LIMITERS = (
+    login_failures_by_email,
+    login_failures_by_ip,
+    password_change_failures,
+    guest_creations_by_ip,
+    credential_checks_by_user,
+    credential_checks_by_ip,
+)
+
+
+def acquire_all(*pairs: tuple[RateLimiter, str]) -> bool:
+    """try_acquire on several limiters; all or nothing. If one refuses, the
+    slots already taken are released, so a refused attempt counts nowhere."""
+    taken: list[tuple[RateLimiter, str]] = []
+    for limiter, key in pairs:
+        if not limiter.try_acquire(key):
+            for done_limiter, done_key in taken:
+                done_limiter.release(done_key)
+            return False
+        taken.append((limiter, key))
+    return True
+
 
 # Hard ceiling on the number of users. "Continue as Guest" is the only way a
 # user row is created, so this bounds database growth even if a bot gets past

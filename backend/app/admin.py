@@ -3,6 +3,7 @@
     podman exec dailyquest python -m app.admin list-users
     podman exec dailyquest python -m app.admin reset-password someone@example.com
     podman exec dailyquest python -m app.admin backup /app/data/backup-tmp.db
+    podman exec dailyquest python -m app.admin purge
 
 `restore` overwrites the live database: stop the app first (see README.org).
 """
@@ -22,6 +23,7 @@ from app.models.character import Character
 from app.models.session import Session
 from app.models.user import User
 from app.security import hash_password, normalize_email
+from app.session_middleware import GUEST_RETENTION_DAYS, purge_stale_sessions_and_guests
 
 
 def _db_path() -> Path:
@@ -97,6 +99,14 @@ def restore(source: str) -> int:
     return 0
 
 
+def purge() -> int:
+    """Delete expired sessions and the Guests nobody can reach any more
+    (inactive for GUEST_RETENTION_DAYS). Same as at startup; run nightly."""
+    sessions, guests = purge_stale_sessions_and_guests()
+    print(f"Purged {sessions} expired sessions and {guests} guests inactive for {GUEST_RETENTION_DAYS}+ days.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m app.admin", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -109,6 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("destination")
     p = sub.add_parser("restore", help="replace the database with a backup (app stopped!)")
     p.add_argument("source")
+    sub.add_parser("purge", help="delete expired sessions and inactive guests (also runs at startup)")
     args = parser.parse_args(argv)
 
     if args.command == "list-users":
@@ -117,6 +128,8 @@ def main(argv: list[str] | None = None) -> int:
         return reset_password(args.email)
     if args.command == "backup":
         return backup(args.destination)
+    if args.command == "purge":
+        return purge()
     return restore(args.source)
 
 

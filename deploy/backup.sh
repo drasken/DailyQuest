@@ -4,6 +4,8 @@
 # Takes a consistent snapshot inside the running container with SQLite's
 # backup API (`python -m app.admin backup`), copies it out, and keeps the
 # newest $DQ_BACKUP_KEEP copies. Never `cp` the live WAL database directly.
+# Then purges expired sessions and inactive Guests (`python -m app.admin
+# purge`), after the backup so a purge never runs without a fresh copy.
 #
 # Settings (environment, all optional):
 #   DQ_BACKUP_DIR     where backups go          (default: ~/dailyquest-backups)
@@ -44,3 +46,5 @@ if [ -n "$MIRROR" ]; then
     prune "$MIRROR"
     echo "mirrored to $MIRROR/$NAME"
 fi
+
+podman exec "$CONTAINER" python -m app.admin purge

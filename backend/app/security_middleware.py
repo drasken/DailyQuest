@@ -53,6 +53,24 @@ SECURITY_HEADERS = {
 }
 HSTS = "max-age=31536000"
 
+# Caching. Pages show personal data (journal, email): never store them, so
+# Back after logout on a shared device shows nothing and a future CDN
+# "cache everything" rule can't serve one user's page to another.
+NO_STORE = "no-store"
+# Static files referenced with ?v=<content hash> (templates_config.static_url)
+# never change under the same URL.
+STATIC_VERSIONED = "public, max-age=31536000, immutable"
+# Other static files (manifest.json, the icons it lists): revalidate each time
+# (cheap: StaticFiles answers 304 via ETag / Last-Modified).
+STATIC_UNVERSIONED = "no-cache"
+
+
+def cache_policy(scope, status: int) -> str:
+    if scope["path"].startswith("/static/") and status < 400:  # never cache a 404 for a year
+        query = scope.get("query_string", b"").decode("latin-1")
+        return STATIC_VERSIONED if any(part.startswith("v=") for part in query.split("&")) else STATIC_UNVERSIONED
+    return NO_STORE
+
 
 def is_cross_site_request(headers: Headers) -> bool:
     """Decide whether a state-changing request came from another site.
@@ -110,6 +128,7 @@ class SecurityMiddleware:
                 headers = MutableHeaders(scope=message)
                 for name, value in SECURITY_HEADERS.items():
                     headers.setdefault(name, value)
+                headers.setdefault("cache-control", cache_policy(scope, message["status"]))
                 if scope.get("scheme") == "https":
                     headers.setdefault("strict-transport-security", HSTS)
             await send(message)

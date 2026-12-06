@@ -12,8 +12,11 @@
 </p>
 {% else %}
 <p class="muted">
-  Playing as Guest. <a href="/settings">Add login credentials</a> to save your
-  progress, or <a href="/login">Log In</a> to an existing account.
+  Playing as Guest: your progress lives only in this browser, and is deleted
+  after {{ guest_retention_days }} days without a visit.
+  <a href="/settings">Add login credentials</a> before adding the app to your
+  home screen or using another browser or device. Already have an account?
+  <a href="/login">Log In</a>.
 </p>
 {% endif %}
 <ul class="menu-list">

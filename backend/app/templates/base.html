@@ -4,15 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{% block title %}DailyQuestRPG{% endblock %}</title>
-    <link rel="icon" href="/static/favicon.ico" />
-    <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
+    <link rel="icon" href="{{ static_url('favicon.ico') }}" />
+    <link rel="apple-touch-icon" href="{{ static_url('apple-touch-icon.png') }}" />
+    {# Unversioned on purpose: browsers re-check the manifest themselves. #}
     <link rel="manifest" href="/static/manifest.json" />
     <meta name="theme-color" content="#181818" />
-    <link rel="stylesheet" href="/static/style.css" />
+    <link rel="stylesheet" href="{{ static_url('style.css') }}" />
     {# CSP-compatible htmx: no eval, no injected <style> element. #}
     <meta name="htmx-config" content='{"allowEval": false, "includeIndicatorStyles": false}' />
-    <script src="/static/app.js"></script>
-    <script src="/static/htmx.min.js"></script>
+    {# app.js stays blocking: it applies the theme before the first paint. #}
+    <script src="{{ static_url('app.js') }}"></script>
+    <script defer src="{{ static_url('htmx.min.js') }}"></script>
   </head>
   <body>
     <p class="alpha-banner">

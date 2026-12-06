@@ -158,7 +158,14 @@ memory). Don't add uvicorn workers or replicas.
      =http://dailyquest:8000=.
    - Create an Access application for that hostname with an Allow policy
      listing the testers' emails (login by one-time PIN). Test it with your
-     own email first.
+     own email first. Set its session duration to 1 month (the default, 24
+     hours, means a new PIN email every day).
+   - Back on the tunnel's public hostname: Additional application settings →
+     Access → turn on "Protect with Access" for that application. cloudflared
+     then refuses any request without a valid Access token, so the gate holds
+     even if the Access application is later deleted or a second hostname is
+     added by mistake. The app itself can't check the token: it has no
+     internet access to fetch Cloudflare's keys.
    - Zone settings: Always Use HTTPS on, minimum TLS 1.2. Keep Rocket
      Loader, Email Address Obfuscation and other HTML-rewriting features off:
      they inject inline scripts, which the Content-Security-Policy blocks.
@@ -186,6 +193,32 @@ memory). Don't add uvicorn workers or replicas.
 6. Backups (see below): install and enable the timer.
 7. Check: =systemctl --user status dailyquest dailyquest-tunnel=,
    =podman healthcheck run dailyquest=, then open the public URL.
+8. Work through the pre-launch checklist below before inviting anyone.
+
+** Pre-launch checklist
+
+The privacy page promises nightly backups kept 14 days, Guest deletion after
+30 days without a visit, and logs kept 30 days. Each box below makes one of
+those true or checks the gate.
+
+- [ ] Backup timer enabled, one backup taken, one restore tested (below).
+- [ ] Log retention set to 30 days (journald keeps logs until its size limit
+      otherwise; IP addresses are personal data):
+      #+BEGIN_SRC sh
+      sudo mkdir -p /etc/systemd/journald.conf.d
+      printf '[Journal]\nMaxRetentionSec=30day\n' | sudo tee /etc/systemd/journald.conf.d/retention.conf
+      sudo systemctl restart systemd-journald
+      #+END_SRC
+- [ ] Access: session duration 1 month; "Protect with Access" on for the
+      tunnel hostname.
+- [ ] From a private window, the public URL shows the Cloudflare Access login,
+      not the app. Only after the PIN does the app appear.
+- [ ] Headers: scan the public URL (e.g. securityheaders.com): CSP, HSTS,
+      X-Frame-Options, no =server= header; a page has =Cache-Control: no-store=.
+- [ ] Desktop browser: no CSP errors in the console; autosave and Close Day
+      work.
+- [ ] Phone: log in through Access, start as Guest, add credentials, add to
+      the home screen, log in there, continue the same quest.
 
 ** Update
 
@@ -214,6 +247,8 @@ newer schema: restore the backup taken before the update (below).
 inside the running container (never =cp= the live database), copies it to
 =~/dailyquest-backups/= (mode 600) and keeps the newest 14. Set
 =DQ_BACKUP_MIRROR= to a directory on another disk to keep a second copy.
+After the backup it runs =python -m app.admin purge=: expired sessions and
+Guests inactive for 30 days (=DQ_GUEST_RETENTION_DAYS=) are deleted.
 
 #+BEGIN_SRC sh
 cp deploy/systemd/dailyquest-backup.* ~/.config/systemd/user/
@@ -241,6 +276,7 @@ Test a restore once before inviting anyone.
 #+BEGIN_SRC sh
 podman exec dailyquest python -m app.admin list-users
 podman exec dailyquest python -m app.admin reset-password someone@example.com
+podman exec dailyquest python -m app.admin purge   # also runs nightly and at startup
 journalctl --user -u dailyquest            # app and security logs
 #+END_SRC
 

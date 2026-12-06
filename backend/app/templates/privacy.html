@@ -9,7 +9,7 @@
   <li>Your game: hero, adventures, missions, tasks and results.</li>
   <li>If you add login credentials: your email and a one-way hash of your password (never the password itself).</li>
   <li>A session cookie that keeps you logged in, plus two small preferences in your browser: your time zone and your theme.</li>
-  <li>Server logs: logins and failed logins with the IP address they came from (emails are shortened, e.g. <code>r***@example.com</code>). Used only to spot abuse.</li>
+  <li>Server logs: logins and failed logins with the IP address they came from (emails are shortened, e.g. <code>r***@example.com</code>). Used only to spot abuse, and deleted after 30 days.</li>
 </ul>
 
 <h2>Where it lives</h2>
@@ -22,6 +22,7 @@
 <ul>
   <li><a href="/settings">Settings</a> lets you download all your data (export) and delete your account. Deleting removes everything immediately; it disappears from backups within 14 days.</li>
   <li>The alpha may be reset once, with notice. Otherwise your data is kept across updates.</li>
+  <li>Guest accounts (no login credentials) are deleted automatically after {{ guest_retention_days }} days without a visit, since nobody could log back into them. Accounts with credentials are kept until you delete them.</li>
   <li>Questions or requests:
     {% if contact_email %}<a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% else %}ask the person who invited you{% endif %}.</li>
 </ul>

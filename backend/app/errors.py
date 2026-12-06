@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import PlainTextResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.security_middleware import SECURITY_HEADERS
+from app.security_middleware import NO_STORE, SECURITY_HEADERS
 from app.templates_config import templates
 
 log = logging.getLogger("dailyquest.errors")
@@ -75,6 +75,7 @@ async def _unhandled(request: Request, exc: Exception):
     response = error_response(request, 500)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
+    response.headers.setdefault("cache-control", NO_STORE)
     return response
 
 

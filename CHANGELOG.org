@@ -28,6 +28,19 @@
 - Separate rate limit for password confirmations in Settings.
 - Database migrations no longer risk cascade-deleting rows when SQLite
   rebuilds a table.
+- Rate limits can no longer be bypassed by sending many requests at once;
+  the user cap holds under concurrent sign-ups.
+- "Add credentials" is rate-limited, so it can't be used to check quickly
+  whether an email is registered.
+- Pages are sent with =Cache-Control: no-store=; over HTTPS the session
+  cookie is =__Host-dq_session=.
+- Guests inactive for 30 days are deleted (nightly and at startup); the
+  welcome and home pages tell Guests to add credentials before installing
+  the app or switching device.
+
+** Performance
+- CSS and JS have versioned URLs and are cached for a year; a deploy can't
+  leave a stale script running. htmx no longer delays the first paint.
 
 * Before 0.1.0
 Development phases 1–4 (see git history): Vue SPA replaced by FastAPI +

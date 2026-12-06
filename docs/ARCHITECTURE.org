@@ -54,7 +54,9 @@ units. The app publishes no port: only cloudflared, on the internal network,
 reaches it, which is what makes trusting proxy headers safe. The app's
 network has no route out. Both containers are read-only, drop all
 capabilities and set =no-new-privileges=; the tunnel token is a Podman secret.
-A testers-only Cloudflare Access application sits in front of the hostname.
+A testers-only Cloudflare Access application sits in front of the hostname,
+and cloudflared enforces its token ("Protect with Access") so the gate holds
+even if the Access application is misconfigured.
 =docker-compose.yml= remains for LAN testing and for portability to other hosts.
 
 * Request Pipeline
@@ -68,14 +70,19 @@ Every HTTP request passes, in order, through:
    streamed) with 413. Adds security headers to every response,
    including a strict Content-Security-Policy (=script-src 'self'=, no
    inline scripts anywhere — all page JS lives in =static/app.js=) and HSTS
-   over HTTPS.
+   over HTTPS. Sets =Cache-Control=: =no-store= on pages and errors (they
+   show personal data), one year =immutable= on static files requested with
+   a =?v== content hash (templates build those URLs with =static_url()= from
+   =templates_config.py=, so a changed file gets a new URL), =no-cache= on
+   other static files such as the manifest.
 2. =SessionMiddleware= (=session_middleware.py=), pure ASGI. Skips
-   =/static/*= entirely. Otherwise reads the =dq_session= cookie, looks up
+   =/static/*= entirely. Otherwise reads the session cookie (=__Host-dq_session=
+   over HTTPS, =dq_session= on plain-HTTP LAN runs), looks up
    the =Session= row by the token's SHA-256 (only the hash is stored), in the
    threadpool so the event loop never blocks on SQLite. Expired → deleted.
    Valid → =request.state.user_id= is set, and the expiry is renewed at most
-   once a day (sliding lifetime: ~1 year for Guests, ~30 days for registered
-   accounts), re-sending the cookie unless the route itself set or cleared
+   once a day (sliding lifetime: 30 days for both by default; for Guests it's
+   =DQ_GUEST_RETENTION_DAYS=), re-sending the cookie unless the route itself set or cleared
    it. No valid session and a non-public path → redirect to =/welcome= (or an
    =HX-Redirect= header for htmx requests).
 3. The route. Protected routes get the =User= through =get_current_user=
@@ -91,8 +98,23 @@ the security headers itself.
 *Logging* (=logging_config.py=): =dailyquest.*= loggers write to stderr
 (journald under Quadlet): logins ok/failed (email masked as =r***@domain=),
 rate-limit hits, guest creation, the user cap, password changes, refused
-cross-site and oversized requests, startup purge counts. Never passwords or
+cross-site and oversized requests, purge counts. Never passwords or
 tokens.
+
+*Rate limits* (=security.RateLimiter=, in memory): each attempt reserves a
+slot with =try_acquire= /before/ the slow work (bcrypt), in one locked step,
+so a burst of concurrent requests can't all pass the check; a successful
+login gives its slot back. Limits: failed logins per email and per IP,
+wrong current passwords (change password, delete account), guest creation
+per IP, and "add credentials" email checks per user and per IP (that check
+reveals whether an email is registered). The user cap is checked and the
+row inserted under one lock.
+
+*Guest retention*: a Guest's only key is its session cookie. Once the
+session expires (=DQ_GUEST_RETENTION_DAYS= without a visit, default 30) nobody
+can reach the data, so =purge_stale_sessions_and_guests= deletes the Guest:
+at startup and nightly (=python -m app.admin purge=, run by
+=deploy/backup.sh= after the backup). Registered users are never purged.
 
 *Client IP* (=security.client_ip=): taken from =CF-Connecting-IP=, which
 Cloudflare sets itself. Not from =X-Forwarded-For=: Cloudflare appends to a
@@ -100,9 +122,9 @@ client-supplied value and uvicorn trusts its first entry, so it's spoofable
 (uvicorn's own access-log IPs are therefore not reliable; the =dailyquest.*=
 logs are). Safe only because the app is reachable solely through the tunnel.
 
-The session cookie is HttpOnly, SameSite=Lax, and Secure whenever the
-request arrived over HTTPS (uvicorn runs with =--proxy-headers= behind the
-tunnel). The token is an opaque random value, not a JWT — there's no
+The session cookie is HttpOnly, SameSite=Lax, and over HTTPS (uvicorn runs
+with =--proxy-headers= behind the tunnel) Secure with the =__Host-= prefix,
+so no sibling subdomain can plant or overwrite it. The token is an opaque random value, not a JWT — there's no
 distributed system that would justify a signed stateless token.
 
 * Core Data Flow

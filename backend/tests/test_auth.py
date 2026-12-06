@@ -8,12 +8,12 @@ from app.db import SessionLocal
 from app.models.session import Session
 from app.models.user import User
 from app.security import hash_session_token
-from app.session_middleware import purge_stale_sessions_and_guests
+from app.session_middleware import ANONYMOUS_SESSION_TTL, REFRESH_INTERVAL, purge_stale_sessions_and_guests
 from app.timeutil import utcnow
 
 
-def _session_cookies(response):
-    return [h for h in response.headers.get_list("set-cookie") if h.startswith("dq_session=")]
+def _session_cookies(response, name="dq_session"):
+    return [h for h in response.headers.get_list("set-cookie") if h.startswith(name + "=")]
 
 
 def test_anonymous_visitor_is_sent_to_welcome(client):
@@ -33,11 +33,21 @@ def test_guest_cookie_flags_over_http(client):
 
 
 def test_cookie_is_secure_over_https():
+    """S7: over HTTPS the cookie uses the __Host- prefix (Secure, Path=/, no
+    Domain), so a sibling subdomain can't plant or overwrite it."""
     with make_client(base_url="https://testserver") as c:
         r = c.post("/welcome/guest", follow_redirects=False)
-        (cookie,) = _session_cookies(r)
-        assert "Secure" in cookie
+        assert _session_cookies(r) == []
+        (cookie,) = _session_cookies(r, "__Host-dq_session")
+        assert "Secure" in cookie and "Path=/" in cookie and "Domain" not in cookie
         assert "strict-transport-security" in r.headers
+        # The prefixed cookie is the one that's read back.
+        assert c.get("/", follow_redirects=False).status_code == 200
+        # A plain dq_session cookie (e.g. tossed by a subdomain) is ignored.
+        token = c.cookies.get("__Host-dq_session")
+        c.cookies.clear()
+        c.cookies.set("dq_session", token)
+        assert c.get("/", follow_redirects=False).status_code == 303
 
 
 def test_only_token_hash_is_stored(guest):
@@ -90,7 +100,7 @@ def test_session_expiry_slides_in_db(guest):
     r = guest.get("/")
     assert len(_session_cookies(r)) == 1
     with SessionLocal() as db:
-        assert db.get(Session, token_hash).expires_at > utcnow() + timedelta(days=360)
+        assert db.get(Session, token_hash).expires_at > utcnow() + ANONYMOUS_SESSION_TTL - REFRESH_INTERVAL
     assert _session_cookies(guest.get("/")) == []  # no write/cookie on every request
 
 
