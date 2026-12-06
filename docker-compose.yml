@@ -2,9 +2,10 @@ services:
   app:
     build: .
     ports:
-      # Local testing from the LAN. In production behind the tunnel, use
-      # "127.0.0.1:8000:8000" (or remove `ports`): cloudflared reaches the app
-      # over the compose network, and nothing else should be able to spoof the
+      # Local testing from the LAN only. Production on the PC uses the Quadlet
+      # units in deploy/quadlet/ instead, which publish no port at all. If you
+      # ever deploy with this file, remove `ports`: cloudflared reaches the app
+      # over the compose network, and nothing else must be able to spoof the
       # proxy headers the app trusts.
       - "8000:8000"
     environment:
@@ -22,8 +23,8 @@ services:
   # Create a tunnel in the Cloudflare Zero Trust dashboard, point it at
   # http://app:8000, put its token in .env as TUNNEL_TOKEN, then uncomment.
   # cloudflared:
-  #   image: cloudflare/cloudflared:latest
-  #   command: tunnel run
+  #   image: docker.io/cloudflare/cloudflared:2026.11.2
+  #   command: tunnel --no-autoupdate run
   #   environment:
   #     - TUNNEL_TOKEN=${TUNNEL_TOKEN}
   #   depends_on:

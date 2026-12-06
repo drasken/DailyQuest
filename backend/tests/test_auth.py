@@ -2,14 +2,14 @@
 
 from datetime import timedelta
 
+from conftest import make_client, make_guest, register, start_quest
+
 from app.db import SessionLocal
 from app.models.session import Session
 from app.models.user import User
 from app.security import hash_session_token
 from app.session_middleware import purge_stale_sessions_and_guests
 from app.timeutil import utcnow
-
-from conftest import make_client, make_guest, register, start_quest
 
 
 def _session_cookies(response):
@@ -133,7 +133,9 @@ def test_email_is_normalized(guest):
 
 
 def test_invalid_email_rejected(guest):
-    r = guest.post("/settings/add-credentials", data={"email": "nope", "password": "x" * 8, "confirm_password": "x" * 8})
+    r = guest.post(
+        "/settings/add-credentials", data={"email": "nope", "password": "x" * 8, "confirm_password": "x" * 8}
+    )
     assert r.status_code == 400
 
 
@@ -175,7 +177,10 @@ def test_change_password_requires_current_and_revokes_other_sessions(guest):
     assert r.status_code == 200
     assert guest.get("/", follow_redirects=False).status_code == 200
     assert other_device.get("/", follow_redirects=False).status_code == 303
-    assert make_client().post("/login", data={"email": email, "password": "n" * 10}, follow_redirects=False).status_code == 303
+    assert (
+        make_client().post("/login", data={"email": email, "password": "n" * 10}, follow_redirects=False).status_code
+        == 303
+    )
 
 
 def test_logout_other_devices(guest):

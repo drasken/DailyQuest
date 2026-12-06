@@ -1,5 +1,8 @@
+import logging
+
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DBSession
 
@@ -20,6 +23,7 @@ from app.session_middleware import (
 from app.templates_config import templates
 
 router = APIRouter()
+log = logging.getLogger("dailyquest.auth")
 
 
 def _signed_in_response(request: Request, db: DBSession, user: User, response) -> None:
@@ -55,15 +59,27 @@ def continue_as_guest(request: Request, db: DBSession = Depends(get_db)):
 
     ip = client_ip(request)
     if security.guest_creations_by_ip.is_limited(ip):
+        log.warning("guest creation rate-limited ip=%s", ip)
         return templates.TemplateResponse(
-            request, "welcome.html", {"error": "Too many new guests from this network. Try again later."},
+            request,
+            "welcome.html",
+            {"error": "Too many new guests from this network. Try again later."},
             status_code=429,
+        )
+    if db.scalar(select(func.count(User.id))) >= security.MAX_USERS:
+        log.warning("guest creation refused: user cap %d reached", security.MAX_USERS)
+        return templates.TemplateResponse(
+            request,
+            "welcome.html",
+            {"error": "No new players can join right now. Please try again later."},
+            status_code=503,
         )
     security.guest_creations_by_ip.hit(ip)
 
     user = User()
     db.add(user)
     db.flush()
+    log.info("guest created user=%s ip=%s", user.id, ip)
     response = RedirectResponse("/", status_code=303)
     set_session_cookie(response, request, create_session(db, user), session_ttl(user))
     return response
@@ -99,15 +115,18 @@ def login(
     email = security.normalize_email(email)
     ip = client_ip(request)
     if security.login_failures_by_email.is_limited(email) or security.login_failures_by_ip.is_limited(ip):
+        log.warning("login rate-limited email=%s ip=%s", security.mask_email(email), ip)
         return _login_page(request, db, current, "Too many failed attempts. Wait 15 minutes and try again.", 429)
 
     user = db.query(User).filter(User.email == email).first()
     if not security.verify_password(password, user.password_hash if user else None):
         security.login_failures_by_email.hit(email)
         security.login_failures_by_ip.hit(ip)
+        log.warning("login failed email=%s ip=%s", security.mask_email(email), ip)
         return _login_page(request, db, current, "Invalid email or password.", 401)
 
     security.login_failures_by_email.reset(email)
+    log.info("login ok user=%s ip=%s", user.id, ip)
     response = RedirectResponse("/", status_code=303)
     # Any Guest session this browser had is dropped; its progress becomes
     # unreachable (the login page warns about this) and is purged later.
@@ -165,6 +184,7 @@ def add_credentials(
         db.rollback()
         return _settings_page(request, user, 400, error="That email is already in use.")
 
+    log.info("credentials added user=%s", user.id)
     response = _settings_page(request, user, notice="Credentials added. You can now log in on other devices.")
     _signed_in_response(request, db, user, response)  # new token with the registered-account lifetime
     return response
@@ -182,14 +202,17 @@ def change_password(
     if not user.is_registered:
         return _settings_page(request, user, 409, error="Add login credentials first.")
 
-    key = f"user:{user.id}"
-    if security.login_failures_by_email.is_limited(key):
+    if security.password_change_failures.is_limited(user.id):
+        log.warning("password change rate-limited user=%s", user.id)
         return _settings_page(request, user, 429, error="Too many failed attempts. Wait 15 minutes and try again.")
     if not security.verify_password(current_password, user.password_hash):
-        security.login_failures_by_email.hit(key)
+        security.password_change_failures.hit(user.id)
+        log.warning("password change: wrong current password user=%s ip=%s", user.id, client_ip(request))
         return _settings_page(request, user, 400, error="Current password is incorrect.")
 
-    error = "New passwords do not match." if new_password != confirm_password else security.password_problem(new_password)
+    error = (
+        "New passwords do not match." if new_password != confirm_password else security.password_problem(new_password)
+    )
     if error:
         return _settings_page(request, user, 400, error=error)
 
@@ -197,6 +220,8 @@ def change_password(
     # A password change should lock out anyone else holding a session.
     db.query(Session).filter(Session.user_id == user.id).delete()
     db.commit()
+    security.password_change_failures.reset(user.id)
+    log.info("password changed user=%s", user.id)
 
     response = _settings_page(request, user, notice="Password changed. Other devices have been logged out.")
     _signed_in_response(request, db, user, response)
@@ -208,4 +233,5 @@ def logout_other_devices(request: Request, user: User = Depends(get_current_user
     current_hash = hash_session_token(request.state.session_token)
     db.query(Session).filter(Session.user_id == user.id, Session.token_hash != current_hash).delete()
     db.commit()
+    log.info("logged out other devices user=%s", user.id)
     return _settings_page(request, user, notice="All other devices have been logged out.")

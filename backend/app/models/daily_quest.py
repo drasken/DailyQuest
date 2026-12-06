@@ -1,12 +1,16 @@
 import uuid
 from datetime import date
+from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Date, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
+from app.models.status import DailyQuestStatus, sql_in
 
-# status: "open" | "closed"
+if TYPE_CHECKING:  # relationship targets, imported for type checkers only (no import cycle)
+    from app.models.main_quest import MainQuest
+    from app.models.task import Task
 
 
 class DailyQuest(Base):
@@ -18,13 +22,19 @@ class DailyQuest(Base):
     """
 
     __tablename__ = "daily_quests"
-    __table_args__ = (UniqueConstraint("main_quest_id", "day_number"),)
+    __table_args__ = (
+        UniqueConstraint("main_quest_id", "day_number"),
+        CheckConstraint(f"status IN ({sql_in(DailyQuestStatus)})", name="status_valid"),
+        CheckConstraint("day_number BETWEEN 1 AND 28", name="day_number_range"),
+        CheckConstraint("tasks_completed IS NULL OR tasks_completed BETWEEN 0 AND 10", name="tasks_completed_range"),
+        CheckConstraint("gold_coins_earned BETWEEN 0 AND 3", name="gold_range"),
+    )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     main_quest_id: Mapped[str] = mapped_column(ForeignKey("main_quests.id", ondelete="CASCADE"), index=True)
     day_number: Mapped[int] = mapped_column(Integer)  # 1-28
     opened_on: Mapped[date] = mapped_column(Date)  # user's local date the day was created
-    status: Mapped[str] = mapped_column(String, default="open")
+    status: Mapped[str] = mapped_column(String, default=DailyQuestStatus.OPEN)
     mission_text: Mapped[str] = mapped_column(String, default="")
     # Set when the day is closed:
     closed_on: Mapped[date | None] = mapped_column(Date, nullable=True)  # user's local date; one close per date

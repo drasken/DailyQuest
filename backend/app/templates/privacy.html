@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Privacy{% endblock %}
+{% block content %}
+<h1>Privacy</h1>
+<p>This is a small, private alpha test run by one person for a few invited friends. No ads, no tracking, no analytics, no data sold or shared.</p>
+
+<h2>What is stored</h2>
+<ul>
+  <li>Your game: hero, adventures, missions, tasks and results.</li>
+  <li>If you add login credentials: your email and a one-way hash of your password (never the password itself).</li>
+  <li>A session cookie that keeps you logged in, plus two small preferences in your browser: your time zone and your theme.</li>
+  <li>Server logs: logins and failed logins with the IP address they came from (emails are shortened, e.g. <code>r***@example.com</code>). Used only to spot abuse.</li>
+</ul>
+
+<h2>Where it lives</h2>
+<ul>
+  <li>On a private computer in the EU, in a database that is backed up every night. Backups are kept for 14 days.</li>
+  <li>Traffic passes through Cloudflare, which provides the encrypted connection and the invite-only login (Cloudflare Access sees the email you use to get in).</li>
+</ul>
+
+<h2>Your choices</h2>
+<ul>
+  <li><a href="/settings">Settings</a> lets you download all your data (export) and delete your account. Deleting removes everything immediately; it disappears from backups within 14 days.</li>
+  <li>The alpha may be reset once, with notice. Otherwise your data is kept across updates.</li>
+  <li>Questions or requests:
+    {% if contact_email %}<a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% else %}ask the person who invited you{% endif %}.</li>
+</ul>
+{% endblock %}

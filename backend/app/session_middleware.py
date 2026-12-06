@@ -6,6 +6,7 @@ FastAPI only merges a dependency's `response.set_cookie()` into routes that
 return plain data — every route here returns a TemplateResponse/Redirect.
 """
 
+import logging
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -20,6 +21,8 @@ from app.models.user import User
 from app.security import hash_session_token, new_session_token
 from app.timeutil import utcnow
 
+log = logging.getLogger("dailyquest.sessions")
+
 SESSION_COOKIE_NAME = "dq_session"
 
 # A Guest has no password to log back in with, so its session is the only
@@ -31,7 +34,7 @@ REGISTERED_SESSION_TTL = timedelta(days=30)
 REFRESH_INTERVAL = timedelta(days=1)
 
 # Reachable without a session. Keep in sync with routes/auth.py.
-PUBLIC_PATHS = {"/welcome", "/welcome/guest", "/login", "/health"}
+PUBLIC_PATHS = {"/welcome", "/welcome/guest", "/login", "/health", "/about", "/rules", "/privacy"}
 # Bypass session handling completely (no DB lookup at all).
 SKIP_PREFIXES = ("/static/",)
 
@@ -177,12 +180,9 @@ def purge_stale_sessions_and_guests() -> None:
     left with no session at all — nobody can ever reach their data again
     (no password to log in with). Registered users are never purged."""
     with SessionLocal() as db:
-        db.query(Session).filter(Session.expires_at <= utcnow()).delete()
-        orphan_guests = (
-            db.query(User)
-            .filter(User.password_hash.is_(None), ~User.sessions.any())
-            .all()
-        )
+        expired = db.query(Session).filter(Session.expires_at <= utcnow()).delete()
+        orphan_guests = db.query(User).filter(User.password_hash.is_(None), ~User.sessions.any()).all()
         for user in orphan_guests:
             db.delete(user)  # cascades to characters, quests, days, tasks
         db.commit()
+        log.info("startup purge: %d expired sessions, %d orphan guests", expired, len(orphan_guests))

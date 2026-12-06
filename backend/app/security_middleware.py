@@ -1,11 +1,29 @@
-"""Browser-facing hardening: CSRF protection and security headers."""
+"""Browser-facing hardening: CSRF protection, request size limit and
+security headers."""
 
+import logging
 from urllib.parse import urlsplit
 
+from fastapi import HTTPException
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import PlainTextResponse
 
+log = logging.getLogger("dailyquest.security")
+
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+# The largest legitimate body is the new-quest form (~3.5 KB of text at the
+# field limits). Anything far beyond that is refused before it's parsed.
+MAX_BODY_BYTES = 64 * 1024
+
+
+class BodyTooLarge(HTTPException):
+    """An HTTPException so FastAPI's form parsing lets it through unchanged
+    (it turns other exceptions raised while reading the body into a 400)."""
+
+    def __init__(self):
+        super().__init__(status_code=413, detail="Request body too large")
+
 
 # Strict policy: every script, style and asset comes from our own origin.
 # This is why templates contain no inline <script> or on*= attributes and why
@@ -67,12 +85,23 @@ class SecurityMiddleware:
             await self.app(scope, receive, send)
             return
 
-        if scope["method"] not in SAFE_METHODS and is_cross_site_request(Headers(scope=scope)):
-            response = PlainTextResponse("Cross-site request refused.", status_code=403)
-            await response(scope, receive, self._with_headers(scope, send))
+        headers = Headers(scope=scope)
+        if scope["method"] not in SAFE_METHODS and is_cross_site_request(headers):
+            log.warning("cross-site %s %s refused", scope["method"], scope["path"])
+            await self._refuse(scope, receive, send, "Cross-site request refused.", 403)
             return
 
-        await self.app(scope, receive, self._with_headers(scope, send))
+        declared = headers.get("content-length")
+        if declared is not None and (not declared.isdigit() or int(declared) > MAX_BODY_BYTES):
+            log.warning("body too large (declared %s bytes) on %s %s", declared, scope["method"], scope["path"])
+            await self._refuse(scope, receive, send, "Request body too large.", 413)
+            return
+
+        await self.app(scope, _limit_body(receive), self._with_headers(scope, send))
+
+    async def _refuse(self, scope, receive, send, text: str, status_code: int):
+        response = PlainTextResponse(text, status_code=status_code)
+        await response(scope, receive, self._with_headers(scope, send))
 
     @staticmethod
     def _with_headers(scope, send):
@@ -86,3 +115,20 @@ class SecurityMiddleware:
             await send(message)
 
         return wrapped
+
+
+def _limit_body(receive):
+    """Enforce MAX_BODY_BYTES on bodies without a Content-Length (chunked)."""
+    received = 0
+
+    async def limited():
+        nonlocal received
+        message = await receive()
+        if message["type"] == "http.request":
+            received += len(message.get("body", b""))
+            if received > MAX_BODY_BYTES:
+                log.warning("body too large (streamed > %d bytes)", MAX_BODY_BYTES)
+                raise BodyTooLarge()
+        return message
+
+    return limited

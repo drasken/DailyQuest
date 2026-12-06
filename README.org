@@ -77,7 +77,7 @@ build step, editing a template/route and reloading the browser is enough —
 no rebuild needed (=uvicorn= without =--reload= still requires restarting
 the process itself to pick up Python changes, though).
 
-** Option B: run via Podman/Docker Compose (closer to the real deployment shape)
+** Option B: run via Podman/Docker Compose (LAN testing; production uses Quadlet, see the runbook below)
 
 #+BEGIN_SRC sh
 cp .env.example .env            # only TUNNEL_TOKEN matters, and only for deployment
@@ -126,16 +126,123 @@ cd backend
 The suite covers the rules engine plus the real HTTP flows (auth, security
 protections, a full 28-day adventure) against a throwaway database.
 
-** Deploying behind the Cloudflare Tunnel
+** Linting
 
-- Uncomment the =cloudflared= service in =docker-compose.yml= and set
-  =TUNNEL_TOKEN= in =.env=.
-- Change the app's port mapping to ="127.0.0.1:8000:8000"= (or drop it): the
-  app trusts proxy headers, so it must only be reachable through the tunnel.
-- The app runs as a single process on purpose (login rate limits are kept
-  in memory). Don't add uvicorn workers or replicas.
-- Back up the =dqdata= volume; it holds the whole SQLite database.
-- In the Cloudflare dashboard, keep Rocket Loader, Email Address Obfuscation
-  and other HTML-rewriting features off for this hostname: they inject inline
-  scripts, which the app's Content-Security-Policy blocks by design.
+#+BEGIN_SRC sh
+cd backend
+.venv/bin/ruff check .          # lint (config in backend/pyproject.toml)
+.venv/bin/ruff format .         # format
+#+END_SRC
 
+CI (=.github/workflows/ci.yml=) runs ruff, the tests and =pip-audit= on every
+push; Dependabot proposes dependency and base-image bumps weekly.
+
+* Deployment runbook (self-hosted, rootless Podman + Quadlet)
+
+The production shape: two rootless Podman containers run as systemd *user*
+services (Quadlet units in =deploy/quadlet/=). The app publishes no port; the
+Cloudflare Tunnel container reaches it over a private network that has no
+internet access. See =docs/ARCHITECTURE.org=, "Deployment".
+
+The app runs as a single process on purpose (login rate limits are kept in
+memory). Don't add uvicorn workers or replicas.
+
+** First deploy
+
+1. Build the image (from the repository root):
+   #+BEGIN_SRC sh
+   podman build -t localhost/dailyquest:current .
+   #+END_SRC
+2. Cloudflare dashboard (Zero Trust):
+   - Create a tunnel, copy its token. Add a public hostname pointing to
+     =http://dailyquest:8000=.
+   - Create an Access application for that hostname with an Allow policy
+     listing the testers' emails (login by one-time PIN). Test it with your
+     own email first.
+   - Zone settings: Always Use HTTPS on, minimum TLS 1.2. Keep Rocket
+     Loader, Email Address Obfuscation and other HTML-rewriting features off:
+     they inject inline scripts, which the Content-Security-Policy blocks.
+     Keep the "Remove visitor IP headers" Managed Transform off: per-IP rate
+     limits rely on =CF-Connecting-IP=.
+3. Store the tunnel token as a Podman secret (never in a file in the repo):
+   #+BEGIN_SRC sh
+   printf '%s' 'PASTE-TOKEN-HERE' | podman secret create dailyquest_tunnel_token -
+   #+END_SRC
+4. App settings: copy =deploy/app.env.example= to
+   =~/.config/dailyquest/app.env= (mode 600) and fill in =DQ_CONTACT_EMAIL=
+   (shown in the alpha banner and on the privacy page) and =DQ_MAX_USERS=.
+   The unit refuses to start without this file.
+   #+BEGIN_SRC sh
+   install -D -m 600 deploy/app.env.example ~/.config/dailyquest/app.env
+   #+END_SRC
+5. Install the units and start:
+   #+BEGIN_SRC sh
+   mkdir -p ~/.config/containers/systemd
+   cp deploy/quadlet/* ~/.config/containers/systemd/
+   systemctl --user daemon-reload
+   systemctl --user start dailyquest-tunnel   # also starts the app
+   loginctl enable-linger "$USER"             # keep running after logout / start at boot
+   #+END_SRC
+6. Backups (see below): install and enable the timer.
+7. Check: =systemctl --user status dailyquest dailyquest-tunnel=,
+   =podman healthcheck run dailyquest=, then open the public URL.
+
+** Update
+
+#+BEGIN_SRC sh
+git pull
+podman tag localhost/dailyquest:current localhost/dailyquest:previous
+podman build -t localhost/dailyquest:current .
+systemctl --user restart dailyquest   # migrations run automatically at startup
+#+END_SRC
+
+Take a backup first (=deploy/backup.sh=) if the update contains a migration.
+
+** Rollback
+
+#+BEGIN_SRC sh
+podman tag localhost/dailyquest:previous localhost/dailyquest:current
+systemctl --user restart dailyquest
+#+END_SRC
+
+If the bad version ran a migration, the older code may not understand the
+newer schema: restore the backup taken before the update (below).
+
+** Backups
+
+=deploy/backup.sh= takes a consistent snapshot with SQLite's backup API
+inside the running container (never =cp= the live database), copies it to
+=~/dailyquest-backups/= (mode 600) and keeps the newest 14. Set
+=DQ_BACKUP_MIRROR= to a directory on another disk to keep a second copy.
+
+#+BEGIN_SRC sh
+cp deploy/systemd/dailyquest-backup.* ~/.config/systemd/user/
+# edit the ExecStart path in dailyquest-backup.service if the repo lives elsewhere
+systemctl --user daemon-reload
+systemctl --user enable --now dailyquest-backup.timer   # nightly at 03:30
+systemctl --user start dailyquest-backup.service        # run one now
+journalctl --user -u dailyquest-backup                  # check it worked
+#+END_SRC
+
+** Restore
+
+#+BEGIN_SRC sh
+systemctl --user stop dailyquest-tunnel dailyquest
+podman run --rm -v dailyquest-data:/app/data -v ~/dailyquest-backups:/backup:ro,Z \
+  -e DATABASE_URL=sqlite:////app/data/dailyquest.db \
+  localhost/dailyquest:current python -m app.admin restore /backup/dailyquest-YYYY-MM-DD-HHMM.db
+systemctl --user start dailyquest-tunnel
+#+END_SRC
+
+Test a restore once before inviting anyone.
+
+** Admin tasks
+
+#+BEGIN_SRC sh
+podman exec dailyquest python -m app.admin list-users
+podman exec dailyquest python -m app.admin reset-password someone@example.com
+journalctl --user -u dailyquest            # app and security logs
+#+END_SRC
+
+=reset-password= prints a one-time password and ends the user's sessions;
+give it to them privately and ask them to change it in Settings.

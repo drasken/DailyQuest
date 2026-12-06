@@ -16,7 +16,13 @@ def _request_with_cookie(value):
 
 @pytest.mark.parametrize(
     "cookie, expected",
-    [("Europe/Rome", "Europe/Rome"), (None, "UTC"), ("Not/AZone", "UTC"), ("../../etc/passwd", "UTC"), ("x" * 100, "UTC")],
+    [
+        ("Europe/Rome", "Europe/Rome"),
+        (None, "UTC"),
+        ("Not/AZone", "UTC"),
+        ("../../etc/passwd", "UTC"),
+        ("x" * 100, "UTC"),
+    ],
 )
 def test_user_timezone(cookie, expected):
     assert str(user_timezone(_request_with_cookie(cookie))) == expected
@@ -49,10 +55,10 @@ def test_migrations_match_models():
     """Fails if a model changed without a new Alembic revision."""
     from alembic.autogenerate import compare_metadata
     from alembic.migration import MigrationContext
+    from fastapi.testclient import TestClient
 
     from app.db import Base, engine
     from app.main import app
-    from fastapi.testclient import TestClient
 
     with TestClient(app):  # runs migrations
         pass

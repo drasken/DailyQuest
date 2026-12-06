@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.db import get_db
 from app.models.character import Character
 from app.models.main_quest import MainQuest
+from app.models.status import DailyQuestStatus
 from app.models.user import User
 from app.routes.deps import get_current_user
 from app.templates_config import templates
@@ -27,7 +28,7 @@ def log_page(request: Request, user: User = Depends(get_current_user), db: Sessi
     sections = [
         {
             "main_quest": mq,
-            "daily_quests": [d for d in reversed(mq.daily_quests) if d.status == "closed"],
+            "daily_quests": [d for d in reversed(mq.daily_quests) if d.status == DailyQuestStatus.CLOSED],
             "sub_quest_results": list(reversed(mq.sub_quest_results)),
         }
         for mq in main_quests

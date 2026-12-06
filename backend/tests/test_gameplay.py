@@ -1,24 +1,27 @@
 """End-to-end game flow through HTTP. Audit findings C1-C4 and the rules spec."""
 
+from conftest import play_day, quest_ids, start_quest, text_of
+
 from app.db import SessionLocal
 from app.models.character import Character
 from app.models.daily_quest import DailyQuest
 from app.models.main_quest import MainQuest
 
-from conftest import play_day, quest_ids, start_quest, text_of
-
 
 def _state(user_id_cookie_client):
     """(character, main_quest) of the client's user, via the quest page owner."""
-    from app.security import hash_session_token
     from app.models.session import Session
+    from app.security import hash_session_token
 
     token = user_id_cookie_client.cookies.get("dq_session")
     with SessionLocal() as db:
         user_id = db.get(Session, hash_session_token(token)).user_id
         character = db.query(Character).filter(Character.user_id == user_id).one()
         main_quest = (
-            db.query(MainQuest).filter(MainQuest.character_id == character.id).order_by(MainQuest.created_at.desc()).first()
+            db.query(MainQuest)
+            .filter(MainQuest.character_id == character.id)
+            .order_by(MainQuest.created_at.desc())
+            .first()
         )
         db.expunge_all()
         return character, main_quest

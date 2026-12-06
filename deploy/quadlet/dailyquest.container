@@ -1,0 +1,32 @@
+# DailyQuestRPG app. Install: copy deploy/quadlet/* to ~/.config/containers/systemd/
+# then `systemctl --user daemon-reload && systemctl --user start dailyquest-tunnel`.
+# Build the image first: `podman build -t localhost/dailyquest:current .`
+[Unit]
+Description=DailyQuestRPG app
+
+[Container]
+ContainerName=dailyquest
+Image=localhost/dailyquest:current
+# No PublishPort on purpose: only cloudflared, on the internal network, can
+# reach port 8000. That is what makes --forwarded-allow-ips "*" safe.
+Network=dailyquest-internal.network
+Volume=dailyquest-data.volume:/app/data
+Environment=DATABASE_URL=sqlite:////app/data/dailyquest.db
+# DQ_CONTACT_EMAIL, DQ_MAX_USERS: see deploy/app.env.example (not committed).
+EnvironmentFile=%h/.config/dailyquest/app.env
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+# Podman ignores the Dockerfile HEALTHCHECK (OCI image format); declare it here.
+HealthCmd=python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+HealthInterval=30s
+HealthTimeout=3s
+HealthStartPeriod=10s
+HealthRetries=3
+HealthOnFailure=kill
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

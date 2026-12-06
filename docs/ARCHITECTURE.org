@@ -32,8 +32,30 @@ No separate frontend process or build step: the backend renders full HTML
 pages directly (Jinja2 templates in =backend/app/templates/=), and htmx
 (self-hosted, =backend/app/static/htmx.min.js=) drives the small amount of
 dynamic behavior (autosave, close-day) by requesting HTML fragments, not
-JSON. Deployment: a single Docker image serves everything, self-hosted behind
+JSON. Deployment: a single container image serves everything, self-hosted behind
 a Cloudflare Tunnel — no inbound ports opened, no third-party BaaS.
+
+** Deployment (=deploy/quadlet/=)
+
+  internet --> Cloudflare (Access gate, TLS) <== outbound tunnel ==
+                                                                  |
+      +-- dailyquest-egress network ------------------------------+--+
+      |                                          [ dailyquest-tunnel ] |
+      +-- dailyquest-internal network (no internet) ------------|------+
+      |                                                   http://dailyquest:8000
+      |                         [ dailyquest app ] <------------+
+      |                                |
+      +--------------------------------|-------------------------------+
+                                       v
+                          volume dailyquest-data (SQLite)
+
+Rootless Podman containers run as systemd user services through Quadlet
+units. The app publishes no port: only cloudflared, on the internal network,
+reaches it, which is what makes trusting proxy headers safe. The app's
+network has no route out. Both containers are read-only, drop all
+capabilities and set =no-new-privileges=; the tunnel token is a Podman secret.
+A testers-only Cloudflare Access application sits in front of the hostname.
+=docker-compose.yml= remains for LAN testing and for portability to other hosts.
 
 * Request Pipeline
 
@@ -42,7 +64,8 @@ Every HTTP request passes, in order, through:
 1. =SecurityMiddleware= (=security_middleware.py=). Refuses state-changing
    requests (anything but GET/HEAD/OPTIONS) that a browser marks as coming
    from another site (=Sec-Fetch-Site=, falling back to =Origin= vs =Host=):
-   this is the CSRF defense. Adds security headers to every response,
+   this is the CSRF defense. Refuses request bodies over 64 KB (declared or
+   streamed) with 413. Adds security headers to every response,
    including a strict Content-Security-Policy (=script-src 'self'=, no
    inline scripts anywhere — all page JS lives in =static/app.js=) and HSTS
    over HTTPS.
@@ -59,6 +82,24 @@ Every HTTP request passes, in order, through:
    (=routes/deps.py=), loaded in the route's own DB session so it can be
    mutated and committed.
 
+*Errors* (=errors.py=): HTTP errors render =error.html= for normal navigation
+and a short plain-text body for htmx requests (=app.js= shows its own notice);
+validation errors never echo the submitted input. Unhandled exceptions get a
+generic 500 page; that handler runs outside =SecurityMiddleware=, so it adds
+the security headers itself.
+
+*Logging* (=logging_config.py=): =dailyquest.*= loggers write to stderr
+(journald under Quadlet): logins ok/failed (email masked as =r***@domain=),
+rate-limit hits, guest creation, the user cap, password changes, refused
+cross-site and oversized requests, startup purge counts. Never passwords or
+tokens.
+
+*Client IP* (=security.client_ip=): taken from =CF-Connecting-IP=, which
+Cloudflare sets itself. Not from =X-Forwarded-For=: Cloudflare appends to a
+client-supplied value and uvicorn trusts its first entry, so it's spoofable
+(uvicorn's own access-log IPs are therefore not reliable; the =dailyquest.*=
+logs are). Safe only because the app is reachable solely through the tunnel.
+
 The session cookie is HttpOnly, SameSite=Lax, and Secure whenever the
 request arrived over HTTPS (uvicorn runs with =--proxy-headers= behind the
 tunnel). The token is an opaque random value, not a JWT — there's no
@@ -70,7 +111,8 @@ The app has one central ritual — closing a Daily Quest — that everything
 else supports. Walked through end to end:
 
 1. *Identity.* =/welcome= offers "Continue as Guest" (=POST /welcome/guest=:
-   a new anonymous =User= + =Session=, rate-limited per IP) or "Log In"
+   a new anonymous =User= + =Session=, rate-limited per IP and capped at
+   =DQ_MAX_USERS= users in total, the only way a user row is created) or "Log In"
    (=/login=: a new =Session= for an existing registered =User=;
    rate-limited per email and per IP; any Guest session this browser had is
    dropped, and the login page warns first if that Guest has progress).
@@ -147,7 +189,13 @@ Field-level detail lives in the model classes (=backend/app/models/*.py=).
 automatically at startup (=app/migrate.py=). A database created before
 migrations existed (2026-11-26) is refused with a clear error and must be
 deleted once. A test (=tests/test_infra.py=) fails if the models and the
-migrations drift apart.
+migrations drift apart; =tests/test_migrations.py= upgrades a database holding
+a game and checks nothing is lost.
+
+*Integrity constraints*: besides foreign keys and unique keys, CHECK
+constraints bound every status value and numeric range (wounds 0-3, day
+1-28, tasks completed 0-10, task position 0-9, week 1-4, Gold 0-3 a day,
+Platinum 0-3 a week).
 
 *Housekeeping* at startup: expired sessions are deleted, then Guest users
 left without any session (unreachable: no password to log in with) are
@@ -160,20 +208,24 @@ deleted with their data.
 | Module                       | Responsibility                                                                 |
 |------------------------------+---------------------------------------------------------------------------------|
 | app/main.py                  | App entrypoint: middleware order, routers, =/static=, startup (migrations + housekeeping). API docs disabled |
-| app/security_middleware.py   | CSRF check (Fetch Metadata / Origin) and security headers (CSP, framing, HSTS…) |
+| app/security_middleware.py   | CSRF check (Fetch Metadata / Origin), request body size limit, security headers (CSP, framing, HSTS…) |
+| app/errors.py                | Exception handlers: HTML error page, htmx text fragments, generic 500 with security headers |
+| app/logging_config.py        | Handler and level for the =dailyquest.*= loggers (=DQ_LOG_LEVEL=) |
 | app/session_middleware.py    | Session cookie lifecycle: resolve, renew, expire, redirect; session create/delete helpers; purge |
-| app/security.py              | Session token generation/hashing, password policy + bcrypt (72-byte limit, constant-work verify), email normalization, in-memory rate limiters |
+| app/security.py              | Session token generation/hashing, password policy + bcrypt (72-byte limit, constant-work verify), email normalization and masking, in-memory rate limiters, =MAX_USERS= cap |
 | app/timeutil.py              | Naive-UTC timestamps for SQLite; the user's local date from the =dq_tz= cookie |
 | app/db.py                    | Engine, SQLite pragmas (WAL, busy timeout, foreign keys), constraint naming convention |
 | app/migrate.py               | Runs =alembic upgrade head= programmatically; refuses pre-migration databases |
 | app/models/                  | One file per entity, ORM mapping and constraints only — no business logic |
 | app/core/rules.py            | The entire rules engine. Pure, no DB access, unit-tested against the PDF's thresholds and worked example |
-| app/routes/                  | Route handlers rendering templates/fragments; the only layer that calls both =models/= and =core/rules.py=. =auth.py= (welcome, login, logout, account settings), =main_quest.py= (setup, quest page), =daily_quest.py= (autosave, close day), =log.py=, =pages.py=, =deps.py= |
-| app/templates_config.py      | Shared =Jinja2Templates= instance (autoescaping on) |
+| app/routes/                  | Route handlers rendering templates/fragments; the only layer that calls both =models/= and =core/rules.py=. =auth.py= (welcome, login, logout, account settings), =account.py= (export data as JSON, delete account), =main_quest.py= (setup, quest page), =daily_quest.py= (autosave, close day), =log.py=, =pages.py= (home, settings; public About / How to play / Privacy), =deps.py= |
+| app/models/status.py         | =StrEnum= status values (Main Quest, Daily Quest), mirrored by DB CHECK constraints |
+| app/admin.py                 | Server-side CLI (=python -m app.admin=): list users, reset a password, backup/restore via SQLite's backup API |
+| app/templates_config.py      | Shared =Jinja2Templates= instance (autoescaping on); globals =app_version=, =contact_email= (=DQ_CONTACT_EMAIL=) |
 | app/templates/               | Full pages (=base.html= + one per screen) and =partials/= (htmx fragments) |
 | app/static/                  | Hand-written CSS, =app.js= (theme, timezone cookie, autosave error display), self-hosted htmx, manifest, favicon |
-| migrations/                  | Alembic environment and revisions |
-| tests/                       | Rules unit tests and HTTP-level tests (auth, web security, gameplay, migrations) |
+| migrations/                  | Alembic environment and revisions. =env.py= turns SQLite foreign keys off while migrating (a batch table rebuild would otherwise cascade-delete child rows), then runs =foreign_key_check= |
+| tests/                       | Rules unit tests and HTTP-level tests (auth, web security, hardening, gameplay, migrations) |
 
 There's no Pydantic schema layer: without a JSON API there's no
 serialization boundary; Jinja2 renders straight off ORM objects, and input
@@ -195,8 +247,9 @@ constraints live on the =Form(...)= parameters.
 - Security baseline: strict CSP with zero inline JS, Fetch-Metadata CSRF
   check, rate-limited login and guest creation, Secure cookies and HSTS over
   HTTPS, non-root read-only container.
-- Hosting: self-hosted (mini-PC, Cloudflare Tunnel) — no vendor lock-in, no
-  monthly cost. Single process: the in-memory rate limiters assume it.
+- Hosting: self-hosted (for the v0.1 alpha: the author's PC, rootless Podman
+  via Quadlet, Cloudflare Tunnel + Access; a mini-PC later) — no vendor
+  lock-in, no monthly cost. Single process: the in-memory rate limiters assume it.
 - Rules: the original PDF's thresholds; the presentation's terminology (Main
   Quest / Sub-Quest / Daily Quest / Gold Coin / Platinum Coin / HP);
   freeform-text awards; heal on any 3-day perfect streak within a week; one

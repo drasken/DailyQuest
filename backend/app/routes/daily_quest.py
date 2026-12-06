@@ -9,6 +9,7 @@ from app.db import get_db
 from app.models.character import Character
 from app.models.daily_quest import DailyQuest
 from app.models.main_quest import MainQuest
+from app.models.status import DailyQuestStatus, MainQuestStatus
 from app.models.sub_quest_result import SubQuestResult
 from app.models.task import Task
 from app.models.user import User
@@ -44,7 +45,7 @@ def _owned_open_daily_quest(db: Session, daily_quest_id: str, user: User) -> Dai
     )
     if daily_quest is None:
         raise HTTPException(status_code=404, detail="Daily Quest not found")
-    if daily_quest.status != "open":
+    if daily_quest.status != DailyQuestStatus.OPEN:
         raise HTTPException(status_code=409, detail="Daily Quest is already closed")
     return daily_quest
 
@@ -59,7 +60,7 @@ def update_task(
     db: Session = Depends(get_db),
 ):
     task = _owned_task(db, task_id, user)
-    if task.daily_quest.status != "open":
+    if task.daily_quest.status != DailyQuestStatus.OPEN:
         raise HTTPException(status_code=409, detail="Daily Quest is already closed")
     if text is not None:
         task.text = text
@@ -108,9 +109,9 @@ def close_daily_quest(
     # applying the day's results twice.
     claimed = db.execute(
         update(DailyQuest)
-        .where(DailyQuest.id == daily_quest.id, DailyQuest.status == "open")
+        .where(DailyQuest.id == daily_quest.id, DailyQuest.status == DailyQuestStatus.OPEN)
         .values(
-            status="closed",
+            status=DailyQuestStatus.CLOSED,
             closed_on=today,
             tasks_completed=tasks_completed,
             gold_coins_earned=daily_result.gold_coins_earned,
@@ -132,7 +133,7 @@ def close_daily_quest(
     if dead:
         # Ch.3 rule 6: 3 wounds end the Main Quest immediately — no weekly or
         # final procedure runs for this day.
-        main_quest.status = "failed"
+        main_quest.status = MainQuestStatus.FAILED
     else:
         if rules.is_sub_quest_boundary(daily_quest.day_number):
             week_days = closed_week_days(db, main_quest.id, daily_quest.day_number)
@@ -152,7 +153,7 @@ def close_daily_quest(
 
         if rules.is_main_quest_end(daily_quest.day_number):
             main_quest_result = rules.close_main_quest(platinum_total(db, main_quest.id))
-            main_quest.status = "completed" if main_quest_result.success else "failed"
+            main_quest.status = MainQuestStatus.COMPLETED if main_quest_result.success else MainQuestStatus.FAILED
             if main_quest_result.leveled_up:
                 character.level += 1
         else:
@@ -171,7 +172,7 @@ def close_daily_quest(
         db.commit()
     except IntegrityError:  # backstop: unique (main_quest_id, day_number) / (main_quest_id, week_number)
         db.rollback()
-        raise HTTPException(status_code=409, detail="Daily Quest is already closed")
+        raise HTTPException(status_code=409, detail="Daily Quest is already closed") from None
 
     return templates.TemplateResponse(
         request,

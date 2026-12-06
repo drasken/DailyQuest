@@ -1,4 +1,5 @@
-FROM python:3.12-slim
+# Pinned; Dependabot proposes bumps (.github/dependabot.yml).
+FROM python:3.12.16-slim-trixie
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
@@ -18,11 +19,15 @@ COPY backend/alembic.ini ./
 USER dq
 EXPOSE 8000
 
+# Docker uses this; Podman ignores it in its default OCI image format, so the
+# Quadlet unit (deploy/quadlet/dailyquest.container) declares the same check.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
 
 # --proxy-headers: behind the Cloudflare Tunnel, trust X-Forwarded-Proto/For so
 # the app sees https (Secure cookies, HSTS) and the real client IP (rate limits).
-# Safe because the container port is only reachable by cloudflared/the host.
+# Safe only because in production no port is published: the app is reachable
+# solely by cloudflared on the private container network (deploy/quadlet/).
+# --no-server-header: don't advertise the server software.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", \
-     "--proxy-headers", "--forwarded-allow-ips", "*"]
+     "--proxy-headers", "--forwarded-allow-ips", "*", "--no-server-header"]

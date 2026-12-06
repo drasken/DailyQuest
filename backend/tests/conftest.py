@@ -15,6 +15,15 @@ from app import security  # noqa: E402
 from app.main import app  # noqa: E402
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _schema():
+    """Create the test database schema once, even for test modules that never
+    start the app (its startup would otherwise do it)."""
+    from app.migrate import upgrade_to_head
+
+    upgrade_to_head()
+
+
 @pytest.fixture(autouse=True)
 def _isolate():
     """Each test starts with empty tables and fresh rate limits."""
@@ -92,7 +101,7 @@ def start_quest(client, **overrides):
 def quest_ids(client):
     """(daily_quest_id, [task ids]) of the current open day."""
     page = client.get("/quest").text
-    dq = re.search(r'/daily-quests/([0-9a-f-]+)/close', page)
+    dq = re.search(r"/daily-quests/([0-9a-f-]+)/close", page)
     tasks = list(dict.fromkeys(re.findall(r'hx-patch="/tasks/([0-9a-f-]+)"', page)))
     return (dq.group(1) if dq else None), tasks
 

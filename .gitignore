@@ -39,3 +39,15 @@ Thumbs.db
 
 # --- Claude Code local-only ---
 .claude/settings.local.json
+# Emacs
+*~
+\#*\#
+.#*
+*.elc
+flycheck_*.el
+# Throwaway files
+TEMP*
+# Private plans (not part of the public repo)
+/PLAN-*.org
+# Local deployment settings (contact email etc.); the .example is committed
+/deploy/app.env

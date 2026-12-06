@@ -1,6 +1,6 @@
 """Time helpers shared by the session layer and the game routes."""
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # Set by static/app.js on every page load (the browser's IANA timezone name,
@@ -15,7 +15,7 @@ def utcnow() -> datetime:
     SQLite has no timezone-aware storage: an aware value comes back naive on
     read and comparisons would raise. Everything is stored naive-but-UTC.
     """
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 def user_timezone(request) -> ZoneInfo:

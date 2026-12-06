@@ -2,8 +2,8 @@ import pytest
 
 from app.core import rules
 
-
 # --- Chapter 3: Daily Quest close-out ---
+
 
 def test_pdf_worked_example_day_15_dunyar():
     """Original PDF, Chapter 3 example: Dunyar completes 9/10 tasks on Day #15
@@ -36,6 +36,7 @@ def test_close_daily_quest_rejects_out_of_range(invalid):
 
 
 # --- Chapter 4: Sub-Quest (weekly) close-out ---
+
 
 @pytest.mark.parametrize(
     "gold_sum, expected_platinum",
@@ -82,6 +83,7 @@ def test_close_sub_quest_no_heal_without_three_consecutive_perfect_days(week):
 
 # --- Chapter 3, rule 6: death ---
 
+
 @pytest.mark.parametrize(
     "damage, expected_dead",
     [(0, False), (1, False), (2, False), (3, True), (4, True)],
@@ -91,6 +93,7 @@ def test_is_dead(damage, expected_dead):
 
 
 # --- Chapter 5: end of Main Quest ---
+
 
 @pytest.mark.parametrize(
     "platinum, expected_success, expected_leveled_up, expected_award",
@@ -112,6 +115,7 @@ def test_close_main_quest_thresholds(platinum, expected_success, expected_levele
 
 
 # --- boundary helpers ---
+
 
 @pytest.mark.parametrize(
     "day_number, expected",

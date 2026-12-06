@@ -1,0 +1,3 @@
+# The SQLite database (WAL mode). Back it up with `sqlite3 .backup`, never cp.
+[Volume]
+VolumeName=dailyquest-data

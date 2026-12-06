@@ -1,0 +1,22 @@
+# Tool configuration only (the app isn't packaged).
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"  # the Dockerfile's Python
+
+[tool.ruff.lint]
+# pyflakes, pycodestyle, isort, bugbear, pyupgrade, simplify
+select = ["F", "E", "W", "I", "B", "UP", "SIM"]
+ignore = [
+    "B008",  # FastAPI's Depends()/Form() in argument defaults is the intended pattern
+    "E501",  # the formatter wraps code; long string literals (SQL, messages) may stay long
+]
+
+[tool.ruff.lint.per-file-ignores]
+"migrations/versions/*" = ["UP", "W291", "I001"]  # generated code; applied migrations are never edited
+
+[tool.ruff.format]
+exclude = ["migrations/versions/*"]  # keep generated migrations as Alembic wrote them

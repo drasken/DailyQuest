@@ -1,6 +1,6 @@
 """Browser-facing protections. Audit findings B1-B7."""
 
-from conftest import make_guest, start_quest, quest_ids
+from conftest import make_guest, quest_ids, start_quest
 
 
 def test_security_headers_present(guest):

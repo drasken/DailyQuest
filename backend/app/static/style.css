@@ -177,3 +177,39 @@ main {
 .account-form {
   margin-bottom: 1.5rem;
 }
+
+.alpha-banner {
+  margin: 0;
+  padding: 0.25rem 1rem;
+  text-align: center;
+  font-size: 0.85rem;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.site-footer {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 1rem 1rem 2rem;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.site-footer a {
+  color: var(--color-text-muted);
+}
+
+.danger-zone {
+  margin-top: 2.5rem;
+  padding-top: 1rem;
+  border-top: 2px solid var(--color-border);
+}
+
+.rules dt {
+  font-weight: 600;
+  margin-top: 0.75rem;
+}
+
+.rules dd {
+  margin: 0 0 0.5rem 0;
+}

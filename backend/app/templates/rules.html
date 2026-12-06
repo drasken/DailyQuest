@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}How to play{% endblock %}
+{% block content %}
+<h1>How to play</h1>
+<p>
+  You are the hero of a 28-day adventure (a <em>Main Quest</em>). Every real day is one
+  scene: write a short mission, list 10 tasks for the day, tick them off as you do them,
+  and close the day in the evening. You write the story; the app keeps the score.
+</p>
+
+<dl class="rules">
+  <dt>Setting up</dt>
+  <dd>
+    Name your hero, choose an objective, and pick two rewards for yourself: a
+    <em>Major Award</em> for full success and a <em>Minor Award</em> for a partial one.
+    Your hero keeps their level from one adventure to the next.
+  </dd>
+
+  <dt>Each day (Daily Quest)</dt>
+  <dd>
+    Close the day once you've finished. 10 of 10 tasks done: 3 Gold Coins. 9 tasks: 2 Gold.
+    8 tasks: 1 Gold. Fewer than 8: no Gold, and your hero takes 1 wound.
+    If the day failed, tomorrow's mission stays the same; otherwise you write a new one.
+    Task texts carry over so you only edit what changes.
+  </dd>
+
+  <dt>One day per day</dt>
+  <dd>
+    You can close at most one day per calendar day (your phone's time zone).
+    Skipping a day has no penalty: the adventure simply waits for you.
+  </dd>
+
+  <dt>Each week (Sub-Quest)</dt>
+  <dd>
+    After days 7, 14, 21 and 28 the week is scored: 20+ Gold that week gives 3 Platinum
+    Coins, 15+ gives 2, 8+ gives 1. If any 3 days in a row that week were perfect (10/10),
+    one wound heals.
+  </dd>
+
+  <dt>Wounds</dt>
+  <dd>At 3 wounds your hero dies and the adventure fails at once.</dd>
+
+  <dt>The end (day 28)</dt>
+  <dd>
+    11+ Platinum: success, +1 level, and you earn your Major Award.
+    9–10: +1 level and your Minor Award. 5–8: +1 level. Under 5: the adventure fails.
+  </dd>
+</dl>
+
+<p class="muted">
+  These rules come from "Daily Quests" by Riccardo Fregi (see <a href="/about">About</a>).
+</p>
+{% endblock %}

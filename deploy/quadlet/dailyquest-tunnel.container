@@ -1,0 +1,27 @@
+# Cloudflare Tunnel. The token is a Podman secret, never a file in the repo:
+#   printf '%s' "<token>" | podman secret create dailyquest_tunnel_token -
+# In the Cloudflare dashboard, point the public hostname at http://dailyquest:8000
+# and protect it with a Cloudflare Access application (tester email allowlist).
+[Unit]
+Description=Cloudflare Tunnel for DailyQuestRPG
+Requires=dailyquest.service
+After=dailyquest.service
+
+[Container]
+ContainerName=dailyquest-tunnel
+# Pinned. Dependabot cannot see Quadlet files: bump by hand (check the
+# cloudflared releases page monthly) and keep docker-compose.yml in sync.
+Image=docker.io/cloudflare/cloudflared:2026.11.2
+Exec=tunnel --no-autoupdate run
+Secret=dailyquest_tunnel_token,type=env,target=TUNNEL_TOKEN
+Network=dailyquest-internal.network
+Network=dailyquest-egress.network
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

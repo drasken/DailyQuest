@@ -1,0 +1,36 @@
+#+TITLE: Changelog
+
+* 0.1.0 — closed alpha (unreleased)
+
+** Added
+- Alpha banner with a feedback link, and pages for How to play, Privacy and
+  About (with attribution of the original game); readable without logging in.
+- Settings: download all your data (JSON) and delete your account.
+- Home-screen icons (PWA) and theme colour.
+- Admin commands: =python -m app.admin= =list-users=, =reset-password=,
+  =backup=, =restore=. Nightly backup script and systemd timer.
+- Deployment with rootless Podman + Quadlet units: the app has no published
+  port and no internet access; only the Cloudflare Tunnel reaches it.
+- Security logging (logins, rate limits, refused requests; emails masked).
+- CI on GitHub Actions (ruff, pytest, pip-audit) and Dependabot.
+- MIT license for the code.
+
+** Changed
+- Errors show a readable page (or a short message inside the quest page)
+  instead of raw JSON.
+- Database CHECK constraints on status values and numeric ranges.
+- Container images pinned to exact versions; the server software header is
+  no longer sent.
+
+** Security
+- Request bodies over 64 KB are refused.
+- Total number of users is capped (=DQ_MAX_USERS=, default 100).
+- Separate rate limit for password confirmations in Settings.
+- Database migrations no longer risk cascade-deleting rows when SQLite
+  rebuilds a table.
+
+* Before 0.1.0
+Development phases 1–4 (see git history): Vue SPA replaced by FastAPI +
+Jinja2 + htmx, guest and account login, the full rules of the game, and a
+security and bug-fix audit (CSP, CSRF protection, hashed sessions, rate limits,
+Alembic migrations).

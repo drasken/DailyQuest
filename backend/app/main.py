@@ -5,10 +5,14 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from app import models  # noqa: F401 - registers every model on Base.metadata
+from app.errors import install_error_handlers
+from app.logging_config import configure_logging
 from app.migrate import upgrade_to_head
-from app.routes import auth, daily_quest, log, main_quest, pages
+from app.routes import account, auth, daily_quest, log, main_quest, pages
 from app.security_middleware import SecurityMiddleware
 from app.session_middleware import SessionMiddleware, purge_stale_sessions_and_guests
+
+configure_logging()
 
 
 @asynccontextmanager
@@ -26,7 +30,10 @@ app = FastAPI(title="DailyQuestRPG", lifespan=lifespan, docs_url=None, redoc_url
 app.add_middleware(SessionMiddleware)
 app.add_middleware(SecurityMiddleware)
 
+install_error_handlers(app)
+
 app.include_router(auth.router)
+app.include_router(account.router)
 app.include_router(pages.router)
 app.include_router(main_quest.router)
 app.include_router(daily_quest.router)

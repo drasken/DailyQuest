@@ -2,6 +2,8 @@
 everything is unit-testable in isolation."""
 
 import hashlib
+import ipaddress
+import os
 import re
 import secrets
 import threading
@@ -78,6 +80,15 @@ def is_plausible_email(email: str) -> bool:
     return len(email) <= 255 and _EMAIL_RE.match(email) is not None
 
 
+def mask_email(email: str) -> str:
+    """For logs: enough to recognise a pattern, not to collect addresses.
+    'rudy@example.com' -> 'r***@example.com'. The input is whatever the
+    client typed, so control characters are replaced (no forged log lines)."""
+    local, sep, domain = email.partition("@")
+    masked = f"{local[:1]}***{sep}{domain[:100]}" if sep else "***"
+    return "".join(c if c.isprintable() else "?" for c in masked)
+
+
 # --- Rate limiting ---------------------------------------------------------
 
 
@@ -131,13 +142,35 @@ class RateLimiter:
 # Failed logins: per account and per client IP.
 login_failures_by_email = RateLimiter(max_events=5, window_seconds=15 * 60)
 login_failures_by_ip = RateLimiter(max_events=20, window_seconds=15 * 60)
+# Wrong current password on the change-password form, per user.
+password_change_failures = RateLimiter(max_events=5, window_seconds=15 * 60)
 # Guest account creation per client IP (each one is a new DB user).
 guest_creations_by_ip = RateLimiter(max_events=10, window_seconds=60 * 60)
 
-ALL_LIMITERS = (login_failures_by_email, login_failures_by_ip, guest_creations_by_ip)
+ALL_LIMITERS = (login_failures_by_email, login_failures_by_ip, password_change_failures, guest_creations_by_ip)
+
+# Hard ceiling on the number of users. "Continue as Guest" is the only way a
+# user row is created, so this bounds database growth even if a bot gets past
+# the per-IP limit (or the Cloudflare Access gate is ever removed).
+MAX_USERS = int(os.environ.get("DQ_MAX_USERS", "100"))
 
 
 def client_ip(request) -> str:
-    # Behind the Cloudflare Tunnel, uvicorn's --proxy-headers already rewrites
-    # request.client from X-Forwarded-For (see Dockerfile).
+    """The visitor's IP, for per-IP rate limits and logs.
+
+    Behind Cloudflare, CF-Connecting-IP is set by Cloudflare itself to the
+    address that connected to it. X-Forwarded-For is NOT usable: Cloudflare
+    appends to whatever the client sent, and uvicorn (with
+    --forwarded-allow-ips "*") takes the *first*, client-chosen entry, so
+    request.client would let anyone rotate their apparent IP. Trusting
+    CF-Connecting-IP is safe only because the app is reachable solely
+    through the tunnel (no published port, see deploy/quadlet/). Without the
+    header (local/LAN runs) the socket address is used.
+    """
+    forwarded = request.headers.get("cf-connecting-ip", "").strip()
+    if forwarded:
+        try:
+            return str(ipaddress.ip_address(forwarded))
+        except ValueError:
+            pass
     return request.client.host if request.client else "unknown"

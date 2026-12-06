@@ -1,13 +1,18 @@
 import uuid
 from datetime import date, datetime
+from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, DateTime, ForeignKey, Index, String, text
+from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
+from app.models.status import MainQuestStatus, sql_in
 from app.timeutil import utcnow
 
-# status: "active" | "completed" | "failed"
+if TYPE_CHECKING:  # relationship targets, imported for type checkers only (no import cycle)
+    from app.models.character import Character
+    from app.models.daily_quest import DailyQuest
+    from app.models.sub_quest_result import SubQuestResult
 
 
 class MainQuest(Base):
@@ -23,6 +28,7 @@ class MainQuest(Base):
             unique=True,
             sqlite_where=text("status = 'active'"),
         ),
+        CheckConstraint(f"status IN ({sql_in(MainQuestStatus)})", name="status_valid"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -34,7 +40,7 @@ class MainQuest(Base):
     # start_date alone is too coarse to order by (several quests can start on
     # the same day); created_at is the ordering key for "most recent first".
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    status: Mapped[str] = mapped_column(String, default="active")
+    status: Mapped[str] = mapped_column(String, default=MainQuestStatus.ACTIVE)
 
     character: Mapped["Character"] = relationship(back_populates="main_quests")
     daily_quests: Mapped[list["DailyQuest"]] = relationship(

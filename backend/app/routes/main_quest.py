@@ -11,6 +11,7 @@ from app.db import get_db
 from app.models.character import Character
 from app.models.daily_quest import DailyQuest
 from app.models.main_quest import MainQuest
+from app.models.status import DailyQuestStatus, MainQuestStatus
 from app.models.sub_quest_result import SubQuestResult
 from app.models.task import Task
 from app.models.user import User
@@ -25,7 +26,7 @@ def active_main_quest_for(db: Session, user: User) -> MainQuest | None:
     return (
         db.query(MainQuest)
         .join(Character, MainQuest.character_id == Character.id)
-        .filter(Character.user_id == user.id, MainQuest.status == "active")
+        .filter(Character.user_id == user.id, MainQuest.status == MainQuestStatus.ACTIVE)
         .first()
     )
 
@@ -38,7 +39,7 @@ def closed_week_days(db: Session, main_quest_id: str, day_number: int) -> list[D
             DailyQuest.main_quest_id == main_quest_id,
             DailyQuest.day_number >= rules.week_start_day(day_number),
             DailyQuest.day_number <= day_number,
-            DailyQuest.status == "closed",
+            DailyQuest.status == DailyQuestStatus.CLOSED,
         )
         .order_by(DailyQuest.day_number)
         .all()
@@ -56,9 +57,7 @@ def platinum_total(db: Session, main_quest_id: str) -> int:
 def closed_on_date(db: Session, main_quest_id: str, day: date) -> bool:
     """Pacing rule: has a Daily Quest of this Main Quest already been closed on `day`?"""
     return (
-        db.query(DailyQuest.id)
-        .filter(DailyQuest.main_quest_id == main_quest_id, DailyQuest.closed_on == day)
-        .first()
+        db.query(DailyQuest.id).filter(DailyQuest.main_quest_id == main_quest_id, DailyQuest.closed_on == day).first()
         is not None
     )
 
@@ -71,7 +70,7 @@ def create_daily_quest(
         day_number=day_number,
         opened_on=opened_on,
         mission_text=mission_text,
-        status="open",
+        status=DailyQuestStatus.OPEN,
     )
     db.add(daily_quest)
     db.flush()
@@ -128,7 +127,7 @@ def create_quest(
             major_award=major_award,
             minor_award=minor_award,
             start_date=today,
-            status="active",
+            status=MainQuestStatus.ACTIVE,
         )
         db.add(main_quest)
         db.flush()
@@ -145,7 +144,7 @@ def quest_day_context(request: Request, db: Session, main_quest: MainQuest) -> d
     """Everything partials/quest_day.html needs for the current open day."""
     daily_quest = (
         db.query(DailyQuest)
-        .filter(DailyQuest.main_quest_id == main_quest.id, DailyQuest.status == "open")
+        .filter(DailyQuest.main_quest_id == main_quest.id, DailyQuest.status == DailyQuestStatus.OPEN)
         .first()
     )
     day_number = daily_quest.day_number if daily_quest else 1
