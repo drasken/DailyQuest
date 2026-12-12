@@ -16,6 +16,11 @@
 - MIT license for the code.
 
 ** Changed
+- New look, "pixel-lite RPG": pixel headings and buttons, pixel hearts, Gold
+  Coins and Platinum gems next to the numbers, gold tick boxes, a 10-slot
+  tally showing how close today is to Gold, and a short reward animation
+  after Close Day. Light ("Day") and dark ("Night") themes; plurals read
+  properly ("1 Gold Coin", "3 Gold Coins").
 - Errors show a readable page (or a short message inside the quest page)
   instead of raw JSON.
 - Database CHECK constraints on status values and numeric ranges.

@@ -2,14 +2,14 @@
 {% block title %}Settings{% endblock %}
 {% block content %}
 <h1>Settings</h1>
-<div class="field">
-  <label>Theme</label>
-  <div class="menu-list">
-    <label><input type="radio" name="theme" value="system" /> System</label>
-    <label><input type="radio" name="theme" value="light" /> Light</label>
-    <label><input type="radio" name="theme" value="dark" /> Dark</label>
+<fieldset class="field theme-picker">
+  <legend><h2>Theme</h2></legend>
+  <div class="choice-row">
+    <label><input type="radio" name="theme" value="system" />System</label>
+    <label><input type="radio" name="theme" value="light" />Day</label>
+    <label><input type="radio" name="theme" value="dark" />Night</label>
   </div>
-</div>
+</fieldset>
 
 {% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
@@ -32,7 +32,7 @@
     <label for="confirm-new-password">Confirm new password</label>
     <input id="confirm-new-password" name="confirm_password" type="password" minlength="8" maxlength="72" autocomplete="new-password" required />
   </div>
-  <button type="submit">Change password</button>
+  <button type="submit" class="btn-primary">Change password</button>
 </form>
 
 <form method="post" action="/settings/logout-others" class="account-form">
@@ -57,7 +57,7 @@
     <label for="cred-confirm">Confirm password</label>
     <input id="cred-confirm" name="confirm_password" type="password" minlength="8" maxlength="72" autocomplete="new-password" required />
   </div>
-  <button type="submit">Add credentials</button>
+  <button type="submit" class="btn-primary">Add credentials</button>
 </form>
 {% endif %}
 
@@ -80,7 +80,7 @@
       <input id="delete-confirmation" name="confirmation" type="text" maxlength="50" autocomplete="off" required />
     </div>
     {% endif %}
-    <button type="submit">Delete my account</button>
+    <button type="submit" class="btn-danger">Delete my account</button>
   </form>
 </section>
 {% endblock %}

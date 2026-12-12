@@ -4,14 +4,14 @@
 {% block content %}
 <h1>DailyQuestRPG</h1>
 {% if user.is_registered %}
-<p class="muted">
-  Logged in as {{ user.email }}.
-  <form method="post" action="/logout" class="inline-form">
-    <button type="submit">Log Out</button>
+<div class="account-line muted">
+  <span>Logged in as {{ user.email }}.</span>
+  <form method="post" action="/logout">
+    <button type="submit" class="btn-small">Log Out</button>
   </form>
-</p>
+</div>
 {% else %}
-<p class="muted">
+<p class="notice">
   Playing as Guest: your progress lives only in this browser, and is deleted
   after {{ guest_retention_days }} days without a visit.
   <a href="/settings">Add login credentials</a> before adding the app to your
@@ -19,14 +19,13 @@
   <a href="/login">Log In</a>.
 </p>
 {% endif %}
-<ul class="menu-list">
+<ul class="btn-list">
   {% if has_active_quest %}
-  <li><a class="menu-button" href="/quest">Continue Main Quest</a></li>
+  <li><a class="btn btn-primary btn-block" href="/quest">Continue Main Quest</a></li>
   {% else %}
-  <li><a class="menu-button" href="/quest/new">Start New Main Quest</a></li>
+  <li><a class="btn btn-primary btn-block" href="/quest/new">Start New Main Quest</a></li>
   {% endif %}
-  <li><a class="menu-button" href="/log">Log</a></li>
-  <li><a class="menu-button" href="/settings">Settings</a></li>
-  <li><a class="menu-button" href="/about">About</a></li>
+  <li><a class="btn btn-block" href="/log">Log</a></li>
+  <li><a class="btn btn-block" href="/settings">Settings</a></li>
 </ul>
 {% endblock %}

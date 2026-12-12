@@ -28,7 +28,7 @@ def test_about_has_attribution_and_licenses(client):
 
 
 def test_alpha_banner_without_contact(client):
-    assert "Feedback to whoever invited you" in client.get("/welcome").text
+    assert "Send feedback to whoever invited you" in client.get("/welcome").text
 
 
 def test_alpha_banner_with_contact(client, monkeypatch):

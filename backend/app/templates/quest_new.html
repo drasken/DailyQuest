@@ -2,28 +2,29 @@
 {% block title %}New Main Quest{% endblock %}
 {% block content %}
 <h1>New Main Quest</h1>
+<p class="muted">28 days, ten tasks a day. Choose who you are, what you're after, and how you'll reward yourself.</p>
 <form method="post" action="/quest/new">
   <div class="field">
-    <label for="character_name">Character name</label>
+    <label for="character_name">Hero's name</label>
     <input id="character_name" name="character_name" type="text" maxlength="100" value="{{ character.name if character else '' }}" required />
   </div>
   <div class="field">
-    <label for="character_description">Character description</label>
+    <label for="character_description">Who they are <span class="muted">(optional)</span></label>
     <textarea id="character_description" name="character_description" maxlength="1000" rows="3">{{ character.description if character else '' }}</textarea>
   </div>
   <div class="field">
-    <label for="objective">Main Quest objective</label>
-    <textarea id="objective" name="objective" maxlength="1000" rows="3" required></textarea>
+    <label for="objective">Objective</label>
+    <textarea id="objective" name="objective" maxlength="1000" rows="3" placeholder="e.g. Finish the first draft of my novel" required></textarea>
   </div>
   <div class="field">
-    <label for="major_award">Major Award</label>
-    <input id="major_award" name="major_award" type="text" maxlength="255" required />
+    <label for="major_award">Major Award <span class="muted">(for full success)</span></label>
+    <input id="major_award" name="major_award" type="text" maxlength="255" placeholder="e.g. A weekend in the mountains" required />
   </div>
   <div class="field">
-    <label for="minor_award">Minor Award</label>
-    <input id="minor_award" name="minor_award" type="text" maxlength="255" required />
+    <label for="minor_award">Minor Award <span class="muted">(for partial success)</span></label>
+    <input id="minor_award" name="minor_award" type="text" maxlength="255" placeholder="e.g. A new book" required />
   </div>
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
-  <button type="submit">Begin</button>
+  <button type="submit" class="btn-primary btn-block">Begin the adventure</button>
 </form>
 {% endblock %}

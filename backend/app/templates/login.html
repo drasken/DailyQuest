@@ -4,7 +4,7 @@
 {% block content %}
 <h1>Log In</h1>
 {% if guest_has_progress %}
-<p class="error">
+<p class="notice">
   You're playing as a Guest. Logging in to another account leaves this Guest's
   progress behind for good. To keep it, <a href="/settings">add login credentials</a>
   to it instead.
@@ -20,7 +20,7 @@
     <input id="password" name="password" type="password" maxlength="72" autocomplete="current-password" required />
   </div>
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
-  <button type="submit">Log In</button>
+  <button type="submit" class="btn-primary btn-block">Log In</button>
 </form>
-<p><a href="/">Back</a></p>
+<p class="back-link"><a href="/">Back</a></p>
 {% endblock %}

@@ -1,16 +1,32 @@
+{% import "partials/icons.html" as icon %}
 {% if not daily_quest %}
-<h1>No active Main Quest</h1>
-<p class="muted">Nothing here yet.</p>
-<p><a href="/quest/new">Start a new Main Quest</a></p>
+<h1>No adventure in progress</h1>
+<p class="muted">Pick a hero and an objective to begin a 28-day Main Quest.</p>
+<p><a class="btn btn-primary" href="/quest/new">Start a new Main Quest</a></p>
 {% else %}
-<h1>{{ character.name }} &mdash; Day {{ daily_quest.day_number }}</h1>
-<p class="muted">{{ main_quest.objective }}</p>
-<p class="muted">
-  Wounds: {{ character.hp }}/3 &middot; Level {{ character.level }} &middot;
-  Week {{ week_number }}: {{ week_gold_coins }} Gold Coin(s) &middot;
-  {{ platinum_coins }} Platinum Coin(s)
-</p>
-<p id="autosave-error" class="error" hidden>Failed to save &mdash; check your connection and try again.</p>
+{% set hearts_left = 3 - character.hp %}
+<header class="day-header">
+  <p class="hero-name">{{ character.name }}</p>
+  <h1 class="day-title">Day {{ daily_quest.day_number }} <span class="day-of">of 28</span></h1>
+  <p class="objective">{{ main_quest.objective }}</p>
+  <ul class="stats">
+    <li class="stat">
+      <span class="hearts">{% for i in range(3) %}{{ icon.heart("" if i < hearts_left else "is-empty") }}{% endfor %}</span>
+      <span class="visually-hidden">{{ hearts_left | plural("heart") }} left of 3</span>
+    </li>
+    <li class="stat">Lv {{ character.level }}<span class="visually-hidden">: level {{ character.level }}</span></li>
+    <li class="stat">
+      {{ icon.coin() }}<span aria-hidden="true">{{ week_gold_coins }}</span>
+      <span class="stat-note"><span class="visually-hidden">{{ week_gold_coins | plural("Gold Coin") }}</span> in week {{ week_number }}</span>
+    </li>
+    <li class="stat">
+      {{ icon.gem() }}<span aria-hidden="true">{{ platinum_coins }}</span>
+      <span class="visually-hidden">{{ platinum_coins | plural("Platinum Coin") }}</span>
+    </li>
+  </ul>
+</header>
+
+<p id="autosave-error" class="error" hidden>Couldn't save your last change. Check your connection and try again.</p>
 
 <div class="field">
   <label for="mission">{% if closed_today %}Tomorrow's{% else %}Today's{% endif %} mission</label>
@@ -20,19 +36,29 @@
     class="autosave"
     rows="2"
     maxlength="2000"
-    placeholder="What is the scene?"
+    placeholder="What's the scene? e.g. Cross the bridge before dusk"
     hx-patch="/daily-quests/{{ daily_quest.id }}"
     hx-trigger="change"
     hx-swap="none"
   >{{ daily_quest.mission_text }}</textarea>
 </div>
 
+<div class="task-list">
 {% for task in daily_quest.tasks %}
 {% include "partials/task_row.html" %}
 {% endfor %}
+</div>
+
+{% set done = daily_quest.tasks | selectattr("completed") | list | length %}
+<div class="tally" data-tally>
+  <ol class="tally-slots" aria-hidden="true">
+    {% for i in range(1, 11) %}<li class="tally-slot{% if i >= 8 %} is-goal{% endif %}{% if i <= done %} is-done{% endif %}"></li>{% endfor %}
+  </ol>
+  <p class="tally-text" data-tally-text aria-live="polite">{% include "partials/tally_text.html" %}</p>
+</div>
 
 {% if closed_today %}
-<p class="notice">Today's Daily Quest is closed. Prepare Day {{ daily_quest.day_number }} and come back tomorrow to close it.</p>
+<p class="notice">Today's Daily Quest is done. Get Day {{ daily_quest.day_number }} ready and come back tomorrow to close it.</p>
 {% else %}
 <form
   class="reports-errors"
@@ -41,7 +67,7 @@
   hx-swap="innerHTML"
   hx-confirm="Close this day? This can't be undone."
 >
-  <button id="close-day-button" type="submit">Close Day</button>
+  <button id="close-day-button" type="submit" class="btn-primary btn-block">Close Day</button>
 </form>
 {% endif %}
 {% endif %}

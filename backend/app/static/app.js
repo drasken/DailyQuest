@@ -49,3 +49,30 @@ document.addEventListener('DOMContentLoaded', function () {
   document.addEventListener('htmx:responseError', showError)
   document.addEventListener('htmx:sendError', showError)
 })()
+
+// Quest page: the tally under the tasks (slots 8-10 earn Gold). The server
+// renders it; this keeps it current as tasks are ticked. Wording matches
+// templates/partials/tally_text.html.
+;(function () {
+  function tallyText(done) {
+    if (done === 10) return 'All 10 done: 3 Gold Coins tonight!'
+    if (done === 9) return '9 of 10: 2 Gold Coins so far, one more for 3.'
+    if (done === 8) return '8 of 10: 1 Gold Coin so far, one more for 2.'
+    return done + ' of 10: ' + (8 - done) + ' more to earn Gold. Fewer than 8 costs a heart.'
+  }
+  function updateTally() {
+    var tally = document.querySelector('[data-tally]')
+    if (!tally) return
+    var done = document.querySelectorAll('.task-row input[type="checkbox"]:checked').length
+    tally.querySelectorAll('.tally-slot').forEach(function (slot, i) {
+      slot.classList.toggle('is-done', i < done)
+    })
+    var text = tally.querySelector('[data-tally-text]')
+    var next = tallyText(done)
+    if (text && text.textContent !== next) text.textContent = next
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target.matches && e.target.matches('.task-row input[type="checkbox"]')) updateTally()
+  })
+  document.addEventListener('htmx:afterSettle', updateTally)
+})()

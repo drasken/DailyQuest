@@ -1,21 +1,25 @@
 {% extends "base.html" %}
+{% import "partials/icons.html" as icon %}
 {% block title %}Welcome{% endblock %}
 {% block home_link %}{% endblock %}
 {% block content %}
-<h1>DailyQuestRPG</h1>
-<p class="muted">A mobile port of the solo journaling RPG "Daily Quests".</p>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
-<ul class="menu-list">
-  <li>
-    <form method="post" action="/welcome/guest">
-      <button type="submit" class="menu-button">Continue as Guest</button>
-    </form>
-  </li>
-  <li><a class="menu-button" href="/login">Log In</a></li>
-</ul>
-<p class="muted">
-  A Guest's progress lives only in this browser. Before adding the app to your
-  home screen or switching browser or device, add login credentials in
-  Settings, then log in there.
-</p>
+<section class="title-screen">
+  <p class="title-icons">{{ icon.heart() }}{{ icon.coin() }}{{ icon.gem() }}</p>
+  <h1 class="game-title">DailyQuestRPG</h1>
+  <p class="muted">Turn your day into a quest: ten tasks, one scene, a 28-day adventure.</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <ul class="btn-list">
+    <li>
+      <form method="post" action="/welcome/guest">
+        <button type="submit" class="btn-primary btn-block">Continue as Guest</button>
+      </form>
+    </li>
+    <li><a class="btn btn-block" href="/login">Log In</a></li>
+  </ul>
+  <p class="muted">
+    A Guest's progress lives only in this browser. Before adding the app to your
+    home screen or switching browser or device, add login credentials in
+    Settings, then log in there.
+  </p>
+</section>
 {% endblock %}

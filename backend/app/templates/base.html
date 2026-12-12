@@ -8,7 +8,8 @@
     <link rel="apple-touch-icon" href="{{ static_url('apple-touch-icon.png') }}" />
     {# Unversioned on purpose: browsers re-check the manifest themselves. #}
     <link rel="manifest" href="/static/manifest.json" />
-    <meta name="theme-color" content="#181818" />
+    <meta name="theme-color" content="#eef1f8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#181a30" media="(prefers-color-scheme: dark)" />
     <link rel="stylesheet" href="{{ static_url('style.css') }}" />
     {# CSP-compatible htmx: no eval, no injected <style> element. #}
     <meta name="htmx-config" content='{"allowEval": false, "includeIndicatorStyles": false}' />
@@ -18,15 +19,20 @@
   </head>
   <body>
     <p class="alpha-banner">
-      Alpha test &middot;
-      {% if contact_email %}<a href="mailto:{{ contact_email }}?subject=DailyQuestRPG%20feedback">Send feedback</a>{% else %}Feedback to whoever invited you{% endif %}
+      <span class="alpha-tag">Alpha test</span>
+      {% if contact_email %}<a href="mailto:{{ contact_email }}?subject=DailyQuestRPG%20feedback">Send feedback</a>{% else %}<span>Send feedback to whoever invited you</span>{% endif %}
     </p>
     <main>
       {% block content %}{% endblock %}
-      {% block home_link %}<p><a href="/">Home</a></p>{% endblock %}
+      {% block home_link %}<p class="back-link"><a href="/">Home</a></p>{% endblock %}
     </main>
     <footer class="site-footer muted">
-      <a href="/rules">How to play</a> &middot; <a href="/privacy">Privacy</a> &middot; <a href="/about">About</a> &middot; v{{ app_version }}
+      <ul>
+        <li><a href="/rules">How to play</a></li>
+        <li><a href="/privacy">Privacy</a></li>
+        <li><a href="/about">About</a></li>
+        <li>v{{ app_version }}</li>
+      </ul>
     </footer>
   </body>
 </html>

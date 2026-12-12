@@ -107,7 +107,7 @@ def test_three_wounds_kill_the_pc(guest, clock):
     start_quest(guest)
     for _ in range(3):
         r = play_day(guest, clock, completed=0)
-    assert "Your PC has died" in r.text
+    assert "Dunyar has fallen" in r.text
     _, main_quest = _state(guest)
     assert main_quest.status == "failed"
     with SessionLocal() as db:
@@ -141,8 +141,8 @@ def test_weekly_platinum(guest, clock):
     start_quest(guest)
     for completed in (10, 10, 10, 9, 9, 8, 8):  # 3+3+3+2+2+1+1 = 15 Gold
         r = play_day(guest, clock, completed=completed)
-    assert "+2 Platinum Coin(s)" in r.text
-    assert "2 Platinum Coin(s)" in guest.get("/quest").text
+    assert "+2 Platinum Coins" in r.text
+    assert "2 Platinum Coins" in guest.get("/quest").text
 
 
 def test_only_one_active_quest(guest, clock):
@@ -158,4 +158,4 @@ def test_log_shows_history(guest, clock):
     start_quest(guest)
     play_day(guest, clock, completed=9)
     log = text_of(guest.get("/log").text)
-    assert "Save Minas Pang" in log and "Day 1 (2026-01-01)" in log and "2 Gold Coin(s)" in log
+    assert "Save Minas Pang" in log and "Day 1 (2026-01-01)" in log and "9 of 10 tasks, 2 Gold Coins" in log

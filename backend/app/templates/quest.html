@@ -2,9 +2,9 @@
 {% block title %}Main Quest{% endblock %}
 {% block content %}
 {% if main_quest is none %}
-<h1>No active Main Quest</h1>
-<p class="muted">Nothing here yet.</p>
-<p><a href="/quest/new">Start a new Main Quest</a></p>
+<h1>No adventure in progress</h1>
+<p class="muted">Pick a hero and an objective to begin a 28-day Main Quest.</p>
+<p><a class="btn btn-primary" href="/quest/new">Start a new Main Quest</a></p>
 {% else %}
 <div id="quest-content" hx-sync="this:queue all">
   {% include "partials/quest_day.html" %}

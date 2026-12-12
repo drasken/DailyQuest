@@ -1,39 +1,47 @@
 {% extends "base.html" %}
+{% import "partials/icons.html" as icon %}
 {% block title %}Log{% endblock %}
 {% block content %}
 <h1>Log</h1>
 {% if not sections %}
-<p class="muted">No Main Quests yet.</p>
+<p class="muted">Your adventures will be written here, one closed day at a time.</p>
+<p><a class="btn btn-primary" href="/quest/new">Start a new Main Quest</a></p>
 {% endif %}
 
 {% for section in sections %}
+{% set status = section.main_quest.status %}
 <section class="log-section">
-  <h2>{{ section.main_quest.objective }} <span class="muted">&mdash; {{ section.main_quest.status }}</span></h2>
+  <h2 class="log-title">{{ section.main_quest.objective }} <span class="badge badge--{{ status }}">{{ status | capitalize }}</span></h2>
 
   {% if section.sub_quest_results %}
-  <h3>Sub-Quests</h3>
-  {% for sq in section.sub_quest_results %}
-  <div class="log-entry">
-    <p>
-      Week {{ sq.week_number }}: {{ sq.gold_coins_sum }} Gold Coins &rarr;
-      {{ sq.platinum_coins_earned }} Platinum Coin(s){% if sq.hp_healed %}, healed 1 HP{% endif %}
-    </p>
-  </div>
-  {% endfor %}
+  <h3>Weeks</h3>
+  <ul class="log-list">
+    {% for sq in section.sub_quest_results %}
+    <li class="log-entry">
+      <p class="log-day">Week {{ sq.week_number }}</p>
+      <p class="log-result">
+        {{ icon.coin() }} {{ sq.gold_coins_sum | plural("Gold Coin") }}, earned {{ icon.gem() }} {{ sq.platinum_coins_earned | plural("Platinum Coin") }}{% if sq.hp_healed %}, healed 1 wound{% endif %}
+      </p>
+    </li>
+    {% endfor %}
+  </ul>
   {% endif %}
 
+  <h3>Days</h3>
   {% if section.daily_quests %}
-  <h3>Daily Quests</h3>
-  {% for dq in section.daily_quests %}
-  <div class="log-entry">
-    <p>Day {{ dq.day_number }} ({{ dq.closed_on }}): {{ dq.mission_text or '(no mission recorded)' }}</p>
-    <p class="muted">
-      {% if dq.hp_damage_taken %}Failed &mdash; 1 wound{% else %}{{ dq.gold_coins_earned }} Gold Coin(s){% endif %}
-    </p>
-  </div>
-  {% endfor %}
+  <ul class="log-list">
+    {% for dq in section.daily_quests %}
+    <li class="log-entry">
+      <p class="log-day">Day {{ dq.day_number }} <span class="log-date muted">({{ dq.closed_on }})</span></p>
+      <p>{{ dq.mission_text or 'No mission written.' }}</p>
+      <p class="log-result">
+        {% if dq.hp_damage_taken %}{{ icon.heart("is-empty") }} {{ dq.tasks_completed }} of 10 tasks, 1 wound{% else %}{{ icon.coin() }} {{ dq.tasks_completed }} of 10 tasks, {{ dq.gold_coins_earned | plural("Gold Coin") }}{% endif %}
+      </p>
+    </li>
+    {% endfor %}
+  </ul>
   {% else %}
-  <p class="muted">No closed Daily Quests yet.</p>
+  <p class="muted">No closed days yet.</p>
   {% endif %}
 </section>
 {% endfor %}

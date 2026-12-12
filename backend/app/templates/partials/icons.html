@@ -1,0 +1,16 @@
+{#- Pixel-art icons as inline SVG (no image requests; colours come from
+    style.css: .px-o outline, .px-f fill, .px-h highlight, .px-d shade).
+    Generated once from small ASCII masks; decorative, so aria-hidden.
+    Callers put the meaning in text next to the icon. #}
+
+{% macro heart(extra="") -%}
+<svg class="px-icon px-heart {{ extra }}" viewBox="0 0 9 9" width="18" height="18" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path class="px-o" d="M2 0h2v1h-2zM5 0h2v1h-2zM1 1h1v1h-1zM4 1h1v1h-1zM7 1h1v1h-1zM0 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM8 4h1v1h-1zM1 5h1v1h-1zM7 5h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1zM3 7h1v1h-1zM5 7h1v1h-1zM4 8h1v1h-1z"/><path class="px-f" d="M2 1h2v1h-2zM5 1h2v1h-2zM1 2h1v1h-1zM3 2h5v1h-5zM1 3h7v1h-7zM1 4h7v1h-7zM2 5h5v1h-5zM3 6h3v1h-3zM4 7h1v1h-1z"/><path class="px-h" d="M2 2h1v1h-1z"/></svg>
+{%- endmacro %}
+
+{% macro coin(extra="") -%}
+<svg class="px-icon px-coin {{ extra }}" viewBox="0 0 8 8" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path class="px-o" d="M2 0h4v1h-4zM1 1h1v1h-1zM6 1h1v1h-1zM0 2h1v1h-1zM7 2h1v1h-1zM0 3h1v1h-1zM7 3h1v1h-1zM0 4h1v1h-1zM7 4h1v1h-1zM0 5h1v1h-1zM7 5h1v1h-1zM1 6h1v1h-1zM6 6h1v1h-1zM2 7h4v1h-4z"/><path class="px-f" d="M2 1h4v1h-4zM1 2h1v1h-1zM4 2h3v1h-3zM1 3h1v1h-1zM3 3h2v1h-2zM6 3h1v1h-1zM1 4h5v1h-5zM1 5h1v1h-1zM3 5h2v1h-2z"/><path class="px-h" d="M2 2h2v1h-2zM2 3h1v1h-1z"/><path class="px-d" d="M5 3h1v1h-1zM6 4h1v1h-1zM2 5h1v1h-1zM5 5h2v1h-2zM2 6h4v1h-4z"/></svg>
+{%- endmacro %}
+
+{% macro gem(extra="") -%}
+<svg class="px-icon px-gem {{ extra }}" viewBox="0 0 9 8" width="18" height="16" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path class="px-o" d="M2 0h5v1h-5zM1 1h1v1h-1zM7 1h1v1h-1zM0 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM1 4h1v1h-1zM7 4h1v1h-1zM2 5h1v1h-1zM6 5h1v1h-1zM3 6h1v1h-1zM5 6h1v1h-1zM4 7h1v1h-1z"/><path class="px-f" d="M2 1h5v1h-5zM1 2h1v1h-1zM4 2h4v1h-4zM2 4h5v1h-5zM3 5h3v1h-3zM4 6h1v1h-1z"/><path class="px-h" d="M2 2h2v1h-2z"/><path class="px-d" d="M1 3h7v1h-7z"/></svg>
+{%- endmacro %}

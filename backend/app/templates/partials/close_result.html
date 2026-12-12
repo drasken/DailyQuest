@@ -1,35 +1,51 @@
+{% import "partials/icons.html" as icon %}
 {% if already_closed_today %}
 <p class="notice">You've already closed a Daily Quest today. Come back tomorrow.</p>
-<p><a href="/quest">Continue</a></p>
+<p><a class="btn btn-primary" href="/quest">Continue</a></p>
 {% else %}
-{% if is_dead %}
-<h1>Main Quest concluded</h1>
-<p>Your PC has died. The Main Quest has failed.</p>
-{% elif main_quest_result %}
-<h1>Main Quest concluded</h1>
-{% if main_quest_result.success %}
-<p>
-  Success! {{ character.name }} reached level {{ character.level }}{% if main_quest_result.award == 'major' %}
-  and earned the Major Award: {{ main_quest.major_award }}{% elif main_quest_result.award == 'minor' %}
-  and earned the Minor Award: {{ main_quest.minor_award }}{% endif %}.
-</p>
-{% else %}
-<p>The Main Quest ended without enough Platinum Coins to succeed.</p>
-{% endif %}
-{% else %}
-<p>
-  {% if daily_result.hp_damage_taken %}Took 1 wound.{% else %}Earned {{ daily_result.gold_coins_earned }} Gold Coin(s).{% endif %}
-</p>
-{% if sub_quest_result %}
-<p>
-  Sub-Quest complete: +{{ sub_quest_result.platinum_coins_earned }} Platinum Coin(s){% if sub_quest_result.hp_healed %}, 1 wound healed{% endif %}.
-</p>
-{% endif %}
-{% endif %}
+{% set hearts_left = 3 - character.hp %}
+<div class="result{% if is_dead or daily_result.hp_damage_taken %} result--wound{% endif %}">
+  {% if is_dead %}
+  <p class="result-icons">{{ icon.heart("is-empty") }}{{ icon.heart("is-empty") }}{{ icon.heart("is-empty") }}</p>
+  <h1 class="result-title">{{ character.name }} has fallen</h1>
+  <p>Three wounds end the adventure: this Main Quest has failed. Your hero keeps their level for the next one.</p>
+  {% elif main_quest_result %}
+  {% if main_quest_result.success %}
+  <p class="result-icons">{{ icon.gem() }}{{ icon.gem() }}{{ icon.gem() }}</p>
+  <h1 class="result-title">Main Quest complete!</h1>
+  <p>
+    {{ character.name }} reached level {{ character.level }}{% if main_quest_result.award == 'major' %}
+    and earned the Major Award: {{ main_quest.major_award }}{% elif main_quest_result.award == 'minor' %}
+    and earned the Minor Award: {{ main_quest.minor_award }}{% endif %}.
+  </p>
+  {% else %}
+  <h1 class="result-title">The adventure ends</h1>
+  <p>Not enough Platinum Coins this time: 5 are needed to level up. Your hero is ready for another try.</p>
+  {% endif %}
+  {% elif daily_result.hp_damage_taken %}
+  <p class="result-icons">{{ icon.heart("is-empty") }}</p>
+  <h1 class="result-title">Took 1 wound</h1>
+  <p>Fewer than 8 tasks done. {{ hearts_left | plural("heart") }} left, and tomorrow's mission stays the same.</p>
+  {% else %}
+  {% set gold = daily_result.gold_coins_earned %}
+  <p class="result-icons">{% for _ in range(gold) %}{{ icon.coin() }}{% endfor %}</p>
+  <h1 class="result-title">+{{ gold | plural("Gold Coin") }}</h1>
+  <p>{% if gold == 3 %}A perfect day.{% elif gold == 2 %}Nicely done.{% else %}Made it.{% endif %} See you tomorrow.</p>
+  {% endif %}
 
-{% if quest_ended %}
-<p><a href="/quest/new">Start a new Main Quest</a></p>
-{% else %}
-<p><a href="/quest">Continue</a></p>
-{% endif %}
+  {% if sub_quest_result %}
+  <div class="result-week">
+    <p>
+      <strong>Week {{ sub_quest_result.week_number }} complete:</strong>
+      {% if sub_quest_result.platinum_coins_earned %}+{{ sub_quest_result.platinum_coins_earned | plural("Platinum Coin") }}{% else %}no Platinum Coins this time{% endif %}{% if sub_quest_result.hp_healed %}, 1 wound healed{% endif %}.
+    </p>
+  </div>
+  {% endif %}
+
+  {% if quest_ended %}
+  <a class="btn btn-primary" href="/quest/new">Start a new Main Quest</a>
+  {% else %}
+  <a class="btn btn-primary" href="/quest">Continue</a>
+  {% endif %}
+</div>
 {% endif %}

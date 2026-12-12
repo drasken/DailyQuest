@@ -28,6 +28,13 @@ def static_url(path: str) -> str:
     return f"/static/{path}?v={_static_digest(path, mtime_ns)}"
 
 
+def plural(count: int, singular: str, plural_form: str | None = None) -> str:
+    """{{ 3 | plural("Gold Coin") }} -> "3 Gold Coins"; 1 -> "1 Gold Coin"."""
+    return f"{count} {singular if count == 1 else (plural_form or singular + 's')}"
+
+
+templates.env.filters["plural"] = plural
+
 # Available in every template.
 templates.env.globals["static_url"] = static_url
 templates.env.globals["app_version"] = __version__

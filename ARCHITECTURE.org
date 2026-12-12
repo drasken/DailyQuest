@@ -244,8 +244,8 @@ deleted with their data.
 | app/models/status.py         | =StrEnum= status values (Main Quest, Daily Quest), mirrored by DB CHECK constraints |
 | app/admin.py                 | Server-side CLI (=python -m app.admin=): list users, reset a password, backup/restore via SQLite's backup API |
 | app/templates_config.py      | Shared =Jinja2Templates= instance (autoescaping on); globals =app_version=, =contact_email= (=DQ_CONTACT_EMAIL=) |
-| app/templates/               | Full pages (=base.html= + one per screen) and =partials/= (htmx fragments) |
-| app/static/                  | Hand-written CSS, =app.js= (theme, timezone cookie, autosave error display), self-hosted htmx, manifest, favicon |
+| app/templates/               | Full pages (=base.html= + one per screen) and =partials/= (htmx fragments, the tally sentence, =icons.html= pixel-art SVG macros) |
+| app/static/                  | Hand-written CSS, =app.js= (theme, timezone cookie, autosave error display, live Gold tally), self-hosted htmx and fonts (=fonts/=, OFL), manifest, favicon |
 | migrations/                  | Alembic environment and revisions. =env.py= turns SQLite foreign keys off while migrating (a batch table rebuild would otherwise cascade-delete child rows), then runs =foreign_key_check= |
 | tests/                       | Rules unit tests and HTTP-level tests (auth, web security, hardening, gameplay, migrations) |
 
@@ -259,9 +259,13 @@ constraints live on the =Form(...)= parameters.
   Superseded a Vue 3 + Vite SPA (Phase 1–2), which was harder to reason
   about; its offline-PWA rationale wasn't achievable without a much bigger
   rearchitecture.
-- UI style: plain textual/journal UI — lists, text, forms, checkboxes. No
-  illustrations, avatars or HUD panels, per the "minimum distraction"
-  principle.
+- UI style: "pixel-lite RPG" — a plain single-column journal (lists, text,
+  forms, checkboxes) with a light game layer: a pixel typeface (Pixelify Sans)
+  for headings, numbers and buttons, a highly legible one (Atkinson
+  Hyperlegible Next) for everything the player writes, small pixel-art
+  hearts/coins/gems next to the numbers they stand for, a 10-slot Gold tally,
+  and one short reward animation after Close Day (off with reduced motion).
+  Still no illustrations, avatars or HUD panels ("minimum distraction").
 - Backend: FastAPI (Python). Database: SQLite + WAL, Postgres-compatible ORM
   usage; Alembic migrations.
 - Auth: forced landing page; Guest (anonymous, persistent) or registered
