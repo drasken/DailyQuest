@@ -260,9 +260,9 @@ constraints live on the =Form(...)= parameters.
   about; its offline-PWA rationale wasn't achievable without a much bigger
   rearchitecture.
 - UI style: "pixel-lite RPG" — a plain single-column journal (lists, text,
-  forms, checkboxes) with a light game layer: a pixel typeface (Pixelify Sans)
-  for headings, numbers and buttons, a highly legible one (Atkinson
-  Hyperlegible Next) for everything the player writes, small pixel-art
+  forms, checkboxes) with a light game layer: a retro arcade typeface (Chakra
+  Petch) for titles and section headings, a highly legible one (Atkinson
+  Hyperlegible Next) for everything else, small pixel-art
   hearts/coins/gems next to the numbers they stand for, a 10-slot Gold tally,
   and one short reward animation after Close Day (off with reduced motion).
   Still no illustrations, avatars or HUD panels ("minimum distraction").

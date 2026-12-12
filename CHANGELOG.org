@@ -16,7 +16,7 @@
 - MIT license for the code.
 
 ** Changed
-- New look, "pixel-lite RPG": pixel headings and buttons, pixel hearts, Gold
+- New look, "pixel-lite RPG": retro arcade-style titles, pixel hearts, Gold
   Coins and Platinum gems next to the numbers, gold tick boxes, a 10-slot
   tally showing how close today is to Gold, and a short reward animation
   after Close Day. Light ("Day") and dark ("Night") themes; plurals read
