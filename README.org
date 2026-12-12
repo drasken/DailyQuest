@@ -31,11 +31,11 @@ while making this project:
 
 * Running the app
 
-See =docs/ARCHITECTURE.org= for how the system is designed; this section is
+See =ARCHITECTURE.org= for how the system is designed; this section is
 just about getting it running.
 
 There is no separate frontend anymore (dropped in Phase 3 — see
-=docs/ARCHITECTURE.org=): the FastAPI backend renders the UI directly
+=ARCHITECTURE.org=): the FastAPI backend renders the UI directly
 (Jinja2 templates + htmx), so there's no build step and no Node/npm
 dependency for local development at all.
 
@@ -142,7 +142,7 @@ push; Dependabot proposes dependency and base-image bumps weekly.
 The production shape: two rootless Podman containers run as systemd *user*
 services (Quadlet units in =deploy/quadlet/=). The app publishes no port; the
 Cloudflare Tunnel container reaches it over a private network that has no
-internet access. See =docs/ARCHITECTURE.org=, "Deployment".
+internet access. See =ARCHITECTURE.org=, "Deployment".
 
 The app runs as a single process on purpose (login rate limits are kept in
 memory). Don't add uvicorn workers or replicas.

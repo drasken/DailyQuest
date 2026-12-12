@@ -91,7 +91,7 @@ def close_daily_quest(
     db: Session = Depends(get_db),
 ):
     """The daily procedure (PDF ch.3), then the weekly (ch.4) and final (ch.5)
-    procedures when the day is a boundary. See docs/ARCHITECTURE.org."""
+    procedures when the day is a boundary. See ARCHITECTURE.org."""
     daily_quest = _owned_open_daily_quest(db, daily_quest_id, user)
     main_quest = daily_quest.main_quest
     character = main_quest.character

@@ -285,7 +285,7 @@ Party/co-op, in-app Shop, cross-Main-Quest storyline, dice-roller utility.
 
 * Documentation Conventions
 
-- *This file* (=docs/ARCHITECTURE.org=) is the SSoT for system-level design:
+- *This file* (=ARCHITECTURE.org=) is the SSoT for system-level design:
   data flow, module responsibilities, and the *why* behind major decisions.
   If a change doesn't alter how modules interact or how data moves, it
   probably doesn't belong here.
