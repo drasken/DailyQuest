@@ -149,6 +149,14 @@ memory). Don't add uvicorn workers or replicas.
 
 ** First deploy
 
+Prerequisites: the domain's DNS is managed by Cloudflare (Free plan: change
+the nameservers at your registrar; recreate the existing records as "DNS
+only" first so other sites on the domain keep working), and the host never
+sleeps (if it suspends, the app goes offline):
+#+BEGIN_SRC sh
+sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
+#+END_SRC
+
 1. Build the image (from the repository root):
    #+BEGIN_SRC sh
    podman build -t localhost/dailyquest:current .
@@ -171,9 +179,10 @@ memory). Don't add uvicorn workers or replicas.
      they inject inline scripts, which the Content-Security-Policy blocks.
      Keep the "Remove visitor IP headers" Managed Transform off: per-IP rate
      limits rely on =CF-Connecting-IP=.
-3. Store the tunnel token as a Podman secret (never in a file in the repo):
+3. Store the tunnel token as a Podman secret (never in a file in the repo).
+   This prompts for it without echoing it or saving it in the shell history:
    #+BEGIN_SRC sh
-   printf '%s' 'PASTE-TOKEN-HERE' | podman secret create dailyquest_tunnel_token -
+   read -rsp 'Tunnel token: ' T && printf '%s' "$T" | podman secret create dailyquest_tunnel_token - ; unset T; echo
    #+END_SRC
 4. App settings: copy =deploy/app.env.example= to
    =~/.config/dailyquest/app.env= (mode 600) and fill in =DQ_CONTACT_EMAIL=

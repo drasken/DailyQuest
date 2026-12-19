@@ -29,6 +29,7 @@ def test_about_has_attribution_and_licenses(client):
 
 def test_alpha_banner_without_contact(client):
     assert "Send feedback to whoever invited you" in client.get("/welcome").text
+    assert "Tell the person who invited you" in client.get("/about").text
 
 
 def test_alpha_banner_with_contact(client, monkeypatch):
@@ -38,6 +39,10 @@ def test_alpha_banner_with_contact(client, monkeypatch):
     html = client.get("/welcome").text
     assert 'href="mailto:alpha@example.com?subject=DailyQuestRPG%20feedback"' in html
     assert "alpha@example.com" in client.get("/privacy").text
+    assert (
+        'href="mailto:alpha@example.com?subject=DailyQuestRPG%20feedback">alpha@example.com</a>'
+        in client.get("/about").text
+    )
 
 
 # --- Export ------------------------------------------------------------------

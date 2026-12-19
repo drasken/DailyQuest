@@ -12,6 +12,12 @@
   This app is free and non-commercial. Its source code is released under the MIT License:
   <a href="https://github.com/drasken/DailyQuest" rel="noopener noreferrer">github.com/drasken/DailyQuest</a>.
 </p>
+<h2>Feedback</h2>
+<p>
+  {% if contact_email %}Found a bug, or have an idea? Write to
+  <a href="mailto:{{ contact_email }}?subject=DailyQuestRPG%20feedback">{{ contact_email }}</a>.
+  {% else %}Found a bug, or have an idea? Tell the person who invited you.{% endif %}
+</p>
 <p>
   Typefaces: Chakra Petch and Atkinson Hyperlegible Next, both under the SIL Open Font License.
 </p>
