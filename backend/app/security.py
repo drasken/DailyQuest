@@ -107,6 +107,31 @@ def normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
+# --- Invite codes ------------------------------------------------------------
+
+# Letters and digits without lookalikes (0/O, 1/I/L): 31 symbols, 12 of them
+# per code = about 59 bits. With the attempt limits on sign-up, guessing one
+# isn't realistic. Shown as K7QF-9M2X-TR4D.
+INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+INVITE_LENGTH = 12
+
+
+def new_invite_code() -> str:
+    raw = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(INVITE_LENGTH))
+    return "-".join(raw[i : i + 4] for i in range(0, INVITE_LENGTH, 4))
+
+
+def normalize_invite_code(code: str) -> str:
+    """What the player typed, made comparable: case, spaces and dashes don't matter."""
+    return re.sub(r"[^0-9A-Z]", "", code.upper())
+
+
+def hash_invite_code(code: str) -> str:
+    """Stored instead of the code, like session tokens: a leaked database or
+    backup holds no usable codes. A fast hash is enough for 59 random bits."""
+    return hashlib.sha256(normalize_invite_code(code).encode()).hexdigest()
+
+
 def is_plausible_email(email: str) -> bool:
     """Shape check only; there's no email verification flow."""
     return len(email) <= 255 and _EMAIL_RE.match(email) is not None
