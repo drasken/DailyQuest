@@ -209,21 +209,43 @@ MAX_USERS = int(os.environ.get("DQ_MAX_USERS", "100"))
 
 
 def client_ip(request) -> str:
-    """The visitor's IP, for per-IP rate limits and logs.
+    """The visitor's IP, as written in the logs.
 
-    Behind Cloudflare, CF-Connecting-IP is set by Cloudflare itself to the
-    address that connected to it. X-Forwarded-For is NOT usable: Cloudflare
-    appends to whatever the client sent, and uvicorn (with
-    --forwarded-allow-ips "*") takes the *first*, client-chosen entry, so
-    request.client would let anyone rotate their apparent IP. Trusting
-    CF-Connecting-IP is safe only because the app is reachable solely
-    through the tunnel (no published port, see deploy/quadlet/). Without the
-    header (local/LAN runs) the socket address is used.
+    In production Caddy sits in front of the app and *replaces* any
+    X-Forwarded-For the visitor sent with the address that really connected
+    to it; uvicorn (--proxy-headers --forwarded-allow-ips "*") copies that
+    header into request.client. This is trustworthy only because the app's
+    port is published on 127.0.0.1, so Caddy is the only thing that can reach
+    it: anyone who could talk to the app directly could forge the header.
+    No header is read here on purpose (the old CF-Connecting-IP could be sent
+    by anyone once Cloudflare was gone). Local runs see the socket address.
+
+    Per-IP rate limits use rate_limit_key(client_ip(...)), not this value.
     """
-    forwarded = request.headers.get("cf-connecting-ip", "").strip()
-    if forwarded:
-        try:
-            return str(ipaddress.ip_address(forwarded))
-        except ValueError:
-            pass
-    return request.client.host if request.client else "unknown"
+    if not request.client:
+        return "unknown"
+    host = request.client.host
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host  # e.g. "testclient" under Starlette's TestClient
+    if ip.version == 6 and ip.ipv4_mapped:  # ::ffff:1.2.3.4 is the IPv4 visitor 1.2.3.4
+        ip = ip.ipv4_mapped
+    return str(ip)
+
+
+def rate_limit_key(ip: str) -> str:
+    """The key per-IP rate limits count under.
+
+    An IPv4 address is one connection. An IPv6 home or phone connection gets a
+    whole /64 block (2**64 addresses) and can use a new address for every
+    request, so counting full IPv6 addresses would make per-IP limits useless:
+    the block is counted as one visitor instead. Logs keep the full address.
+    """
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if addr.version == 6:
+        return str(ipaddress.ip_network((addr, 64), strict=False))
+    return str(addr)

@@ -63,7 +63,8 @@ def continue_as_guest(request: Request, db: DBSession = Depends(get_db)):
         return RedirectResponse("/", status_code=303)  # already has an identity
 
     ip = client_ip(request)
-    if not security.guest_creations_by_ip.try_acquire(ip):
+    ip_key = security.rate_limit_key(ip)
+    if not security.guest_creations_by_ip.try_acquire(ip_key):
         log.warning("guest creation rate-limited ip=%s", ip)
         return templates.TemplateResponse(
             request,
@@ -73,7 +74,7 @@ def continue_as_guest(request: Request, db: DBSession = Depends(get_db)):
         )
     with _user_cap_lock:
         if db.scalar(select(func.count(User.id))) >= security.MAX_USERS:
-            security.guest_creations_by_ip.release(ip)
+            security.guest_creations_by_ip.release(ip_key)
             log.warning("guest creation refused: user cap %d reached", security.MAX_USERS)
             return templates.TemplateResponse(
                 request,
@@ -119,9 +120,10 @@ def login(
 ):
     email = security.normalize_email(email)
     ip = client_ip(request)
+    ip_key = security.rate_limit_key(ip)
     # Each attempt takes a slot *before* the bcrypt check (see
     # RateLimiter.try_acquire); a failure keeps it, a success gives it back.
-    if not security.acquire_all((security.login_failures_by_email, email), (security.login_failures_by_ip, ip)):
+    if not security.acquire_all((security.login_failures_by_email, email), (security.login_failures_by_ip, ip_key)):
         log.warning("login rate-limited email=%s ip=%s", security.mask_email(email), ip)
         return _login_page(request, db, current, "Too many failed attempts. Wait 15 minutes and try again.", 429)
 
@@ -131,7 +133,7 @@ def login(
         return _login_page(request, db, current, "Invalid email or password.", 401)
 
     security.login_failures_by_email.reset(email)
-    security.login_failures_by_ip.release(ip)
+    security.login_failures_by_ip.release(ip_key)
     log.info("login ok user=%s ip=%s", user.id, ip)
     response = RedirectResponse("/", status_code=303)
     # Any Guest session this browser had is dropped; its progress becomes
@@ -183,7 +185,10 @@ def add_credentials(
     # The in-use answer reveals whether an email is registered: limit how
     # often anyone can ask (shape errors above reveal nothing and don't count).
     ip = client_ip(request)
-    if not security.acquire_all((security.credential_checks_by_user, user.id), (security.credential_checks_by_ip, ip)):
+    ip_key = security.rate_limit_key(ip)
+    if not security.acquire_all(
+        (security.credential_checks_by_user, user.id), (security.credential_checks_by_ip, ip_key)
+    ):
         log.warning("add credentials rate-limited user=%s ip=%s", user.id, ip)
         return _settings_page(request, user, 429, error="Too many attempts. Wait an hour and try again.")
     if db.query(User.id).filter(User.email == email).first() is not None:

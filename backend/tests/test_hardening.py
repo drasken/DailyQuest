@@ -173,28 +173,56 @@ def test_mask_email():
     assert security.mask_email("nonsense") == "***"
 
 
-# --- Client IP behind Cloudflare -------------------------------------------
+# --- Client IP and per-IP limit keys ---------------------------------------
 
 
-def test_client_ip_uses_cf_connecting_ip_not_spoofable_forwarded_for():
+def _request(host, headers=None):
     from starlette.requests import Request
 
-    def req(headers):
-        raw = [(k.lower().encode(), v.encode()) for k, v in headers.items()]
-        return Request({"type": "http", "headers": raw, "client": ("10.0.0.2", 1234)})
-
-    assert security.client_ip(req({"CF-Connecting-IP": "203.0.113.7", "X-Forwarded-For": "1.1.1.1"})) == "203.0.113.7"
-    assert security.client_ip(req({"CF-Connecting-IP": "not an ip"})) == "10.0.0.2"
-    assert security.client_ip(req({})) == "10.0.0.2"
+    raw = [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()]
+    return Request({"type": "http", "headers": raw, "client": (host, 1234) if host else None})
 
 
-def test_guest_limit_cannot_be_dodged_by_rotating_forwarded_for(client):
+def test_client_ip_ignores_cf_connecting_ip():
+    # Without Cloudflare anyone can send this header (SEC14): only the address
+    # uvicorn put in request.client (from Caddy's X-Forwarded-For) counts.
+    assert security.client_ip(_request("10.0.0.2", {"CF-Connecting-IP": "203.0.113.7"})) == "10.0.0.2"
+    assert security.client_ip(_request("::ffff:198.51.100.4")) == "198.51.100.4"
+    assert security.client_ip(_request("testclient")) == "testclient"
+    assert security.client_ip(_request(None)) == "unknown"
+
+
+def test_rate_limit_key_groups_ipv6_by_64():
+    assert security.rate_limit_key("203.0.113.7") == "203.0.113.7"
+    assert security.rate_limit_key("2001:db8:1:2:aaaa::1") == "2001:db8:1:2::/64"
+    assert security.rate_limit_key("2001:db8:1:2:ffff:1:2:3") == "2001:db8:1:2::/64"
+    assert security.rate_limit_key("2001:db8:1:3::1") == "2001:db8:1:3::/64"
+    assert security.rate_limit_key("testclient") == "testclient"
+
+
+def test_guest_limit_cannot_be_dodged_by_forging_cf_connecting_ip(client):
     codes = []
     for i in range(11):
         with make_client() as c:
-            headers = {"CF-Connecting-IP": "203.0.113.7", "X-Forwarded-For": f"198.51.100.{i}"}
+            headers = {"CF-Connecting-IP": f"198.51.100.{i}"}
             codes.append(c.post("/welcome/guest", headers=headers, follow_redirects=False).status_code)
     assert codes[:10] == [303] * 10 and codes[10] == 429
+
+
+def test_guest_limit_counts_an_ipv6_64_as_one_visitor(client):
+    codes = []
+    for i in range(11):
+        with make_client(client=(f"2001:db8:1:2::{i + 1:x}", 1234)) as c:
+            codes.append(c.post("/welcome/guest", follow_redirects=False).status_code)
+    assert codes[:10] == [303] * 10 and codes[10] == 429
+    with make_client(client=("2001:db8:1:3::1", 1234)) as c:  # another connection
+        assert c.post("/welcome/guest", follow_redirects=False).status_code == 303
+
+
+def test_logs_keep_the_full_ipv6_address(client, seclog):
+    with make_client(client=("2001:db8:1:2::abcd", 1234)) as c:
+        c.post("/welcome/guest", follow_redirects=False)
+    assert "ip=2001:db8:1:2::abcd" in seclog.text
 
 
 def test_mask_email_strips_control_characters():

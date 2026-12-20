@@ -84,7 +84,7 @@ def set_session_cookie(response: Response, request: Request, token: str, ttl: ti
         path="/",
         httponly=True,
         samesite="lax",
-        # Only over HTTPS (the Cloudflare Tunnel); plain-HTTP LAN dev still works.
+        # Only over HTTPS (behind Caddy); plain-HTTP LAN dev still works.
         secure=_is_https(request),
     )
 
