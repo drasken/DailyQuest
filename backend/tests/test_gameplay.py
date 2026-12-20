@@ -150,3 +150,16 @@ def test_log_shows_history(guest, clock):
     play_day(guest, clock, completed=9)
     log = text_of(guest.get("/log").text)
     assert "Save Minas Pang" in log and "Day 1 (2026-01-01)" in log and "9 of 10 tasks, 2 Gold Coins" in log
+
+
+def test_saving_a_task_answers_saved_without_sending_the_row(guest, clock):
+    """BUG1: the server used to send the row back and the page swapped it in,
+    which dropped a tick queued behind a text save. Now it only says "saved"
+    (204, empty) and the page keeps its own row."""
+    start_quest(guest)
+    _, tasks = quest_ids(guest)
+    r = guest.patch(f"/tasks/{tasks[0]}", data={"text": "Feed the wyvern", "completed": "on"})
+    assert r.status_code == 204 and r.content == b""
+    page = guest.get("/quest").text
+    assert 'value="Feed the wyvern"' in page and page.count("checked") == 1
+    assert 'hx-swap="outerHTML"' not in page and 'hx-target="closest .task-row"' not in page

@@ -112,7 +112,7 @@ def play_day(client, clock, completed: int = 10):
     dq_id = re.search(r'hx-patch="/daily-quests/([0-9a-f-]+)"', page).group(1)
     tasks = list(dict.fromkeys(re.findall(r'hx-patch="/tasks/([0-9a-f-]+)"', page)))
     for task_id in tasks[:completed]:
-        assert client.patch(f"/tasks/{task_id}", data={"completed": "on", "text": "t"}).status_code == 200
+        assert client.patch(f"/tasks/{task_id}", data={"completed": "on", "text": "t"}).status_code == 204
     r = client.post(f"/daily-quests/{dq_id}/close")
     clock.advance()
     return r

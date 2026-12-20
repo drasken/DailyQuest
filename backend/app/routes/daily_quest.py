@@ -52,7 +52,6 @@ def _owned_open_daily_quest(db: Session, daily_quest_id: str, user: User) -> Dai
 
 @router.patch("/tasks/{task_id}")
 def update_task(
-    request: Request,
     task_id: str,
     text: str | None = Form(None, max_length=255),
     completed: str | None = Form(None),
@@ -67,7 +66,9 @@ def update_task(
     # HTML checkboxes only send a value when checked; absence means unchecked.
     task.completed = completed is not None
     db.commit()
-    return templates.TemplateResponse(request, "partials/task_row.html", {"task": task})
+    # Nothing to swap: the row already shows what was saved. Sending the row
+    # back and replacing it dropped a tick queued meanwhile (report BUG1).
+    return Response(status_code=204)
 
 
 @router.patch("/daily-quests/{daily_quest_id}")
