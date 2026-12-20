@@ -36,18 +36,91 @@ document.addEventListener('DOMContentLoaded', function () {
   })
 })
 
-// Quest page: surface failed autosaves / Close Day instead of failing silently.
+// Quest page: failed saves and Close Day. A save that failed for a passing
+// reason (no connection, server busy or restarting) is tried again after a
+// growing pause, and at once when the connection comes back; the notice goes
+// away when every failed field has been saved. A refusal that trying again
+// can't fix (the day was closed, e.g. on another device) gets its own message
+// and no retry. Close Day is never retried by itself.
 ;(function () {
-  function reportsErrors(el) {
-    return !!(el && el.classList && (el.classList.contains('autosave') || el.classList.contains('reports-errors')))
+  var MESSAGES = {
+    retrying: "Couldn't save your last change. Trying again…",
+    closed: 'This day has already been closed, maybe on another device. Reload the page to continue.',
+    refused: "Couldn't save your last change. Reload the page and try again.",
+    close: "Couldn't close the day. Check your connection and try again.",
   }
-  function showError(e) {
-    if (!reportsErrors(e.target)) return
+  var PAUSES = [2, 5, 10, 20, 30] // seconds; then every 30 s
+  var failing = new Map() // field -> { attempts, timer }
+  var final = false // a message only a reload can fix is showing
+
+  function show(text) {
     var el = document.getElementById('autosave-error')
-    if (el) el.hidden = false
+    if (!el) return
+    if (text) el.textContent = text
+    el.hidden = !text
   }
-  document.addEventListener('htmx:responseError', showError)
-  document.addEventListener('htmx:sendError', showError)
+  function hasClass(el, name) {
+    return !!(el && el.classList && el.classList.contains(name))
+  }
+  function rowFields(el) {
+    var row = el.closest('.task-row')
+    return row ? Array.prototype.slice.call(row.querySelectorAll('.autosave')) : [el]
+  }
+  function stopAll() {
+    failing.forEach(function (state) { clearTimeout(state.timer) })
+    failing.clear()
+  }
+  function retry(el) {
+    var state = failing.get(el)
+    if (state) clearTimeout(state.timer)
+    if (!document.body.contains(el)) return failing.delete(el) // the page changed meanwhile
+    htmx.trigger(el, 'change') // saves the field (with its row) again, in the normal queue
+  }
+  function failed(el, status) {
+    var passing = !status || status === 408 || status === 429 || status >= 500
+    if (hasClass(el, 'reports-errors')) return show(status === 409 ? MESSAGES.closed : MESSAGES.close)
+    if (!passing) {
+      final = true
+      stopAll()
+      return show(status === 409 ? MESSAGES.closed : MESSAGES.refused)
+    }
+    if (final) return
+    var state = failing.get(el) || { attempts: 0, timer: null }
+    clearTimeout(state.timer)
+    var pause = PAUSES[Math.min(state.attempts, PAUSES.length - 1)]
+    state.attempts += 1
+    state.timer = setTimeout(function () { retry(el) }, pause * 1000)
+    failing.set(el, state)
+    show(MESSAGES.retrying)
+  }
+
+  document.addEventListener('htmx:sendError', function (e) {
+    var el = e.detail.elt
+    if (hasClass(el, 'autosave') || hasClass(el, 'reports-errors')) failed(el, 0)
+  })
+  document.addEventListener('htmx:responseError', function (e) {
+    var el = e.detail.elt
+    if (hasClass(el, 'autosave') || hasClass(el, 'reports-errors')) failed(el, e.detail.xhr.status)
+  })
+  document.addEventListener('htmx:afterRequest', function (e) {
+    var el = e.detail.elt
+    if (!e.detail.successful || !hasClass(el, 'autosave')) return
+    rowFields(el).forEach(function (field) { // a save sends the whole row
+      var state = failing.get(field)
+      if (state) clearTimeout(state.timer)
+      failing.delete(field)
+    })
+    if (failing.size === 0 && !final) show(null)
+  })
+  window.addEventListener('online', function () {
+    Array.from(failing.keys()).forEach(retry)
+  })
+  document.addEventListener('htmx:afterSwap', function (e) {
+    if (e.detail.target && e.detail.target.id === 'quest-content') { // Close Day showed a new page
+      stopAll()
+      final = false
+    }
+  })
 })()
 
 // Quest page: don't lose the last change when the page goes away. Text saves

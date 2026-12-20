@@ -187,3 +187,20 @@ def test_save_sent_while_leaving_the_page_is_accepted(guest, clock):
     assert r.status_code == 204
     page = guest.get("/quest").text
     assert 'value="Last words"' in page and ">Cross the bridge</textarea>" in page
+
+
+def test_saves_on_a_day_closed_elsewhere_answer_409(guest, clock):
+    """app.js shows "already closed, maybe on another device" for a 409 and
+    stops retrying, so both kinds of save must answer exactly that."""
+    start_quest(guest)
+    dq_id, tasks = quest_ids(guest)
+    hx = {"HX-Request": "true"}
+    assert guest.post(f"/daily-quests/{dq_id}/close").status_code == 200  # e.g. on the phone
+    assert guest.patch(f"/tasks/{tasks[0]}", data={"completed": "on"}, headers=hx).status_code == 409
+    assert guest.patch(f"/daily-quests/{dq_id}", data={"mission_text": "late"}, headers=hx).status_code == 409
+
+
+def test_save_error_notice_is_announced(guest, clock):
+    start_quest(guest)
+    page = guest.get("/quest").text
+    assert '<p id="autosave-error" class="error" role="status" hidden>' in page

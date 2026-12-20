@@ -34,7 +34,7 @@
 </div>
 {% endif %}
 
-<p id="autosave-error" class="error" hidden>Couldn't save your last change. Check your connection and try again.</p>
+<p id="autosave-error" class="error" role="status" hidden>Couldn't save your last change. Trying again…</p>
 
 <div class="field">
   <label for="mission">{% if timing == "today" %}Today{% else %}{{ daily_quest.quest_date | weekday }}{% endif %}'s mission</label>
