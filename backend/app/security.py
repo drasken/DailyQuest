@@ -9,6 +9,7 @@ import secrets
 import threading
 import time
 from collections import defaultdict, deque
+from contextlib import contextmanager
 
 import bcrypt
 
@@ -43,8 +44,37 @@ def password_problem(password: str) -> str | None:
     return None
 
 
+# Each bcrypt call costs ~0.2 s of CPU on purpose. Unbounded, a flood of logins
+# uses every core and slows every page. At most PASSWORD_CHECKS_RUNNING run at
+# once; up to PASSWORD_CHECKS_WAITING more wait their turn. Beyond that the
+# request is refused at once (PasswordCheckBusy -> 503) instead of waiting:
+# a waiting request holds one of the 40 worker threads, and a flood holding all
+# of them would stall page loads too.
+PASSWORD_CHECKS_RUNNING = 2
+PASSWORD_CHECKS_WAITING = 8
+_checks_running = threading.BoundedSemaphore(PASSWORD_CHECKS_RUNNING)
+_checks_admitted = threading.BoundedSemaphore(PASSWORD_CHECKS_RUNNING + PASSWORD_CHECKS_WAITING)
+
+
+class PasswordCheckBusy(Exception):
+    """Too many password checks in progress; the caller should try again soon.
+    Not a failed attempt: callers give back any rate-limit slot they took."""
+
+
+@contextmanager
+def _password_check_slot():
+    if not _checks_admitted.acquire(blocking=False):
+        raise PasswordCheckBusy
+    try:
+        with _checks_running:
+            yield
+    finally:
+        _checks_admitted.release()
+
+
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+    with _password_check_slot():
+        return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
 
 # Used when the email doesn't exist, so a failed login costs the same time
@@ -53,17 +83,19 @@ _DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
 
 
 def verify_password(password: str, password_hash: str | None) -> bool:
-    """Constant-work check: always runs one bcrypt comparison."""
+    """Constant-work check: always runs one bcrypt comparison.
+    Raises PasswordCheckBusy when too many checks are in progress."""
     candidate = password.encode()
-    if len(candidate) > PASSWORD_MAX_BYTES:
-        # Can never match a stored hash (we refuse to create such passwords);
-        # still do the work so timing stays uniform.
-        bcrypt.checkpw(b"x", _DUMMY_HASH.encode())
-        return False
-    if password_hash is None:
-        bcrypt.checkpw(candidate, _DUMMY_HASH.encode())
-        return False
-    return bcrypt.checkpw(candidate, password_hash.encode())
+    with _password_check_slot():
+        if len(candidate) > PASSWORD_MAX_BYTES:
+            # Can never match a stored hash (we refuse to create such passwords);
+            # still do the work so timing stays uniform.
+            bcrypt.checkpw(b"x", _DUMMY_HASH.encode())
+            return False
+        if password_hash is None:
+            bcrypt.checkpw(candidate, _DUMMY_HASH.encode())
+            return False
+        return bcrypt.checkpw(candidate, password_hash.encode())
 
 
 # --- Emails ----------------------------------------------------------------

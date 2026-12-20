@@ -253,3 +253,79 @@ def test_logs_keep_the_full_ipv6_address(client, seclog):
 
 def test_mask_email_strips_control_characters():
     assert "\n" not in security.mask_email("a@b.com\nINFO: forged line")
+
+
+# --- Password checks under load (SEC8) --------------------------------------
+
+
+def test_password_checks_run_two_at_a_time_and_refuse_beyond_the_queue(monkeypatch):
+    import threading
+    import time
+
+    import bcrypt
+
+    running = 0
+    most = 0
+    lock = threading.Lock()
+
+    def slow_checkpw(password, hashed):
+        nonlocal running, most
+        with lock:
+            running += 1
+            most = max(most, running)
+        time.sleep(0.05)
+        with lock:
+            running -= 1
+        return False
+
+    monkeypatch.setattr(bcrypt, "checkpw", slow_checkpw)
+    allowed = security.PASSWORD_CHECKS_RUNNING + security.PASSWORD_CHECKS_WAITING
+    start = threading.Barrier(allowed + 5)
+    outcomes = []
+
+    def attempt():
+        start.wait()
+        try:
+            security.verify_password("x" * 10, None)
+            outcomes.append("checked")
+        except security.PasswordCheckBusy:
+            outcomes.append("busy")
+
+    threads = [threading.Thread(target=attempt) for _ in range(allowed + 5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert most == security.PASSWORD_CHECKS_RUNNING
+    assert outcomes.count("checked") == allowed and outcomes.count("busy") == 5
+    security.verify_password("x" * 10, None)  # every slot was given back
+
+
+def _always_busy(*args, **kwargs):
+    raise security.PasswordCheckBusy
+
+
+def test_busy_login_is_503_and_not_a_failed_attempt(guest, monkeypatch, seclog):
+    client = guest
+    register(client)
+    client.post("/logout")
+    with monkeypatch.context() as m:
+        m.setattr(security, "verify_password", _always_busy)
+        for _ in range(8):  # more than the 5 failures an email may have
+            r = client.post("/login", data={"email": "hero@example.com", "password": "correct horse"})
+            assert r.status_code == 503 and "busy" in r.text
+            assert r.headers["retry-after"] == "5"
+    assert "too many in progress" in seclog.text
+    r = client.post("/login", data={"email": "hero@example.com", "password": "correct horse"}, follow_redirects=False)
+    assert r.status_code == 303
+
+
+def test_busy_password_change_is_not_a_failed_attempt(guest, monkeypatch):
+    client = guest
+    register(client)
+    form = {"current_password": "correct horse", "new_password": "new horse 123", "confirm_password": "new horse 123"}
+    with monkeypatch.context() as m:
+        m.setattr(security, "verify_password", _always_busy)
+        for _ in range(8):
+            assert client.post("/settings/change-password", data=form).status_code == 503
+    assert client.post("/settings/change-password", data=form).status_code == 200

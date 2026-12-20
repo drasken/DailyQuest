@@ -128,7 +128,13 @@ def login(
         return _login_page(request, db, current, "Too many failed attempts. Wait 15 minutes and try again.", 429)
 
     user = db.query(User).filter(User.email == email).first()
-    if not security.verify_password(password, user.password_hash if user else None):
+    try:
+        password_ok = security.verify_password(password, user.password_hash if user else None)
+    except security.PasswordCheckBusy:  # not an attempt: give the slots back
+        security.login_failures_by_email.release(email)
+        security.login_failures_by_ip.release(ip_key)
+        raise
+    if not password_ok:
         log.warning("login failed email=%s ip=%s", security.mask_email(email), ip)
         return _login_page(request, db, current, "Invalid email or password.", 401)
 
@@ -223,7 +229,12 @@ def change_password(
     if not security.password_change_failures.try_acquire(user.id):
         log.warning("password change rate-limited user=%s", user.id)
         return _settings_page(request, user, 429, error="Too many failed attempts. Wait 15 minutes and try again.")
-    if not security.verify_password(current_password, user.password_hash):
+    try:
+        password_ok = security.verify_password(current_password, user.password_hash)
+    except security.PasswordCheckBusy:  # not an attempt: give the slot back
+        security.password_change_failures.release(user.id)
+        raise
+    if not password_ok:
         log.warning("password change: wrong current password user=%s ip=%s", user.id, client_ip(request))
         return _settings_page(request, user, 400, error="Current password is incorrect.")
     security.password_change_failures.release(user.id)  # only wrong passwords count

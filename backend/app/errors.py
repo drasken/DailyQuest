@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import PlainTextResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.security import PasswordCheckBusy
 from app.security_middleware import NO_STORE, SECURITY_HEADERS
 from app.templates_config import templates
 
@@ -68,6 +69,13 @@ async def _validation_error(request: Request, exc: RequestValidationError):
     return error_response(request, 422)
 
 
+async def _password_check_busy(request: Request, exc: PasswordCheckBusy):
+    log.warning("password check refused: too many in progress")
+    response = error_response(request, 503, "The server is busy. Please try again in a moment.")
+    response.headers["retry-after"] = "5"
+    return response
+
+
 async def _unhandled(request: Request, exc: Exception):
     """Runs inside Starlette's outermost ServerErrorMiddleware, i.e. *outside*
     SecurityMiddleware, so it adds the security headers itself. The exception
@@ -82,4 +90,5 @@ async def _unhandled(request: Request, exc: Exception):
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, _http_exception)
     app.add_exception_handler(RequestValidationError, _validation_error)
+    app.add_exception_handler(PasswordCheckBusy, _password_check_busy)
     app.add_exception_handler(Exception, _unhandled)

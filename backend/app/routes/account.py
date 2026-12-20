@@ -127,7 +127,12 @@ def delete_account(
         if not security.password_change_failures.try_acquire(user.id):
             log.warning("delete account rate-limited user=%s", user.id)
             return refuse(429, "Too many failed attempts. Wait 15 minutes and try again.")
-        if not security.verify_password(password, user.password_hash):
+        try:
+            password_ok = security.verify_password(password, user.password_hash)
+        except security.PasswordCheckBusy:  # not an attempt: give the slot back
+            security.password_change_failures.release(user.id)
+            raise
+        if not password_ok:
             log.warning("delete account: wrong password user=%s", user.id)
             return refuse(400, "Password is incorrect. Your account was not deleted.")
     elif confirmation.strip() != GUEST_DELETE_CONFIRMATION:
