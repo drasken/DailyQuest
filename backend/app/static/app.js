@@ -9,7 +9,7 @@
     if (stored) document.documentElement.setAttribute('data-theme', stored)
   } catch (e) {}
 
-  // Timezone: the server decides "today" (one Daily Quest per day) in the
+  // Timezone: the server decides "today" (a page can't be closed before its date) in the
   // user's own timezone. IANA names are cookie-safe as-is.
   try {
     var tz = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -55,7 +55,7 @@ document.addEventListener('DOMContentLoaded', function () {
 // templates/partials/tally_text.html.
 ;(function () {
   function tallyText(done) {
-    if (done === 10) return 'All 10 done: 3 Gold Coins tonight!'
+    if (done === 10) return 'All 10 done: 3 Gold Coins when you close the day!'
     if (done === 9) return '9 of 10: 2 Gold Coins so far, one more for 3.'
     if (done === 8) return '8 of 10: 1 Gold Coin so far, one more for 2.'
     return done + ' of 10: ' + (8 - done) + ' more to earn Gold. Fewer than 8 costs a heart.'

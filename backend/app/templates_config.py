@@ -1,5 +1,6 @@
 import hashlib
 import os
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
@@ -33,7 +34,19 @@ def plural(count: int, singular: str, plural_form: str | None = None) -> str:
     return f"{count} {singular if count == 1 else (plural_form or singular + 's')}"
 
 
+def long_date(day: date) -> str:
+    """{{ day | long_date }} -> "Friday 18 December"."""
+    return f"{day:%A} {day.day} {day:%B}"
+
+
+def weekday(day: date) -> str:
+    """{{ day | weekday }} -> "Friday"."""
+    return f"{day:%A}"
+
+
 templates.env.filters["plural"] = plural
+templates.env.filters["long_date"] = long_date
+templates.env.filters["weekday"] = weekday
 
 # Available in every template.
 templates.env.globals["static_url"] = static_url

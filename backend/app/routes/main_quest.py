@@ -54,12 +54,12 @@ def platinum_total(db: Session, main_quest_id: str) -> int:
     )
 
 
-def closed_on_date(db: Session, main_quest_id: str, day: date) -> bool:
-    """Pacing rule: has a Daily Quest of this Main Quest already been closed on `day`?"""
-    return (
-        db.query(DailyQuest.id).filter(DailyQuest.main_quest_id == main_quest_id, DailyQuest.closed_on == day).first()
-        is not None
-    )
+def page_timing(daily_quest: DailyQuest, today: date) -> str:
+    """Where a page's own date lies for the user: "past", "today" or "future".
+    Only a future page can't be closed yet."""
+    if daily_quest.quest_date < today:
+        return "past"
+    return "today" if daily_quest.quest_date == today else "future"
 
 
 def create_daily_quest(
@@ -148,6 +148,12 @@ def quest_day_context(request: Request, db: Session, main_quest: MainQuest) -> d
         .first()
     )
     day_number = daily_quest.day_number if daily_quest else 1
+    today = local_today(request)
+    # Pages dated before today, this one included (none exist after day 28).
+    pages_behind = 0
+    if daily_quest:
+        days_left = rules.DAILY_QUESTS_PER_MAIN_QUEST - day_number + 1
+        pages_behind = max(0, min((today - daily_quest.quest_date).days, days_left))
     return {
         "main_quest": main_quest,
         "character": main_quest.character,
@@ -155,7 +161,8 @@ def quest_day_context(request: Request, db: Session, main_quest: MainQuest) -> d
         "week_number": rules.week_number_for(day_number),
         "week_gold_coins": sum(d.gold_coins_earned for d in closed_week_days(db, main_quest.id, day_number)),
         "platinum_coins": platinum_total(db, main_quest.id),
-        "closed_today": closed_on_date(db, main_quest.id, local_today(request)),
+        "timing": page_timing(daily_quest, today) if daily_quest else None,
+        "pages_behind": pages_behind,
     }
 
 

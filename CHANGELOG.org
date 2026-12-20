@@ -16,6 +16,10 @@
 - MIT license for the code.
 
 ** Changed
+- Every page now has its own date: an adventure covers 28 days in a row from
+  its start. A page can be closed on its day or any time later, so closing
+  late no longer uses up the next day. Missed days are filled in, oldest
+  first; they can't be skipped.
 - New look, "pixel-lite RPG": retro arcade-style titles, pixel hearts, Gold
   Coins and Platinum gems next to the numbers, gold tick boxes, a 10-slot
   tally showing how close today is to Gold, and a short reward animation

@@ -38,7 +38,7 @@ def _isolate():
 
 
 class Clock:
-    """Controls the user's 'today' for the one-close-per-day rule."""
+    """Controls the user's 'today' for the dated pages."""
 
     def __init__(self):
         self.today = date(2026, 1, 1)

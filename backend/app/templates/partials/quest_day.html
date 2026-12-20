@@ -8,6 +8,7 @@
 <header class="day-header">
   <p class="hero-name">{{ character.name }}</p>
   <h1 class="day-title">Day {{ daily_quest.day_number }} <span class="day-of">of 28</span></h1>
+  <p class="day-date">{{ daily_quest.quest_date | long_date }}{% if timing == "today" %} <span class="muted">(today)</span>{% endif %}</p>
   <p class="objective">{{ main_quest.objective }}</p>
   <ul class="stats">
     <li class="stat">
@@ -26,10 +27,17 @@
   </ul>
 </header>
 
+{% if timing == "past" %}
+<div class="notice">
+  <p class="notice-title">This page is for {{ daily_quest.quest_date | long_date }}</p>
+  <p>Tick what you did that day, then close it.{% if pages_behind > 1 %} You have {{ pages_behind }} days to fill in, oldest first.{% endif %}</p>
+</div>
+{% endif %}
+
 <p id="autosave-error" class="error" hidden>Couldn't save your last change. Check your connection and try again.</p>
 
 <div class="field">
-  <label for="mission">{% if closed_today %}Tomorrow's{% else %}Today's{% endif %} mission</label>
+  <label for="mission">{% if timing == "today" %}Today{% else %}{{ daily_quest.quest_date | weekday }}{% endif %}'s mission</label>
   <textarea
     id="mission"
     name="mission_text"
@@ -57,17 +65,17 @@
   <p class="tally-text" data-tally-text aria-live="polite">{% include "partials/tally_text.html" %}</p>
 </div>
 
-{% if closed_today %}
-<p class="notice">Today's Daily Quest is done. Get Day {{ daily_quest.day_number }} ready and come back tomorrow to close it.</p>
+{% if timing == "future" %}
+<p class="notice">You're up to date. Get {{ daily_quest.quest_date | weekday }}'s page ready; you can close it from {{ daily_quest.quest_date | long_date }}.</p>
 {% else %}
 <form
   class="reports-errors"
   hx-post="/daily-quests/{{ daily_quest.id }}/close"
   hx-target="#quest-content"
   hx-swap="innerHTML"
-  hx-confirm="Close this day? This can't be undone."
+  hx-confirm="Close {{ daily_quest.quest_date | long_date }}? This can't be undone."
 >
-  <button id="close-day-button" type="submit" class="btn-primary btn-block">Close Day</button>
+  <button id="close-day-button" type="submit" class="btn-primary btn-block">Close {% if timing == "today" %}Day{% else %}{{ daily_quest.quest_date | long_date }}{% endif %}</button>
 </form>
 {% endif %}
 {% endif %}

@@ -14,7 +14,7 @@ from app.models.sub_quest_result import SubQuestResult
 from app.models.task import Task
 from app.models.user import User
 from app.routes.deps import get_current_user
-from app.routes.main_quest import closed_on_date, closed_week_days, create_daily_quest, platinum_total
+from app.routes.main_quest import closed_week_days, create_daily_quest, page_timing, platinum_total
 from app.templates_config import templates
 from app.timeutil import local_today
 
@@ -97,9 +97,11 @@ def close_daily_quest(
     character = main_quest.character
     today = local_today(request)
 
-    if closed_on_date(db, main_quest.id, today):
-        # Pacing rule: one Daily Quest per real day.
-        return templates.TemplateResponse(request, "partials/close_result.html", {"already_closed_today": True})
+    if page_timing(daily_quest, today) == "future":
+        # Pacing rule: a page can be closed on its own date or later, never before.
+        return templates.TemplateResponse(
+            request, "partials/close_result.html", {"too_early": True, "daily_quest": daily_quest}
+        )
 
     tasks_completed = sum(1 for t in daily_quest.tasks if t.completed)
     daily_result = rules.close_daily_quest(tasks_completed)
@@ -129,6 +131,7 @@ def close_daily_quest(
 
     sub_quest_result = None
     main_quest_result = None
+    next_day = None
 
     if dead:
         # Ch.3 rule 6: 3 wounds end the Main Quest immediately — no weekly or
@@ -159,7 +162,7 @@ def close_daily_quest(
         else:
             # Ch.3 rules 7-9: a failed day repeats its mission; tasks carry over
             # as a starting point for tomorrow's list.
-            create_daily_quest(
+            next_day = create_daily_quest(
                 db,
                 main_quest.id,
                 day_number=daily_quest.day_number + 1,
@@ -185,5 +188,7 @@ def close_daily_quest(
             "sub_quest_result": sub_quest_result,
             "main_quest_result": main_quest_result,
             "quest_ended": dead or (main_quest_result is not None),
+            "next_day": next_day,
+            "next_timing": page_timing(next_day, today) if next_day else None,
         },
     )

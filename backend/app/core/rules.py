@@ -8,6 +8,7 @@ user action closing a Daily Quest — never on a scheduler).
 """
 
 from dataclasses import dataclass
+from datetime import date, timedelta
 
 MAX_HP_DAMAGE = 3
 TASKS_PER_DAILY_QUEST = 10
@@ -98,6 +99,13 @@ def close_main_quest(total_platinum_coins: int) -> MainQuestCloseResult:
     if total_platinum_coins >= 5:
         return MainQuestCloseResult(success=True, leveled_up=True, award=None)
     return MainQuestCloseResult(success=False, leveled_up=False, award=None)
+
+
+def quest_date(start_date: date, day_number: int) -> date:
+    """The calendar date a page belongs to. A Main Quest covers 28 dates in a
+    row from its start: day 1 is the start date, day 28 is 27 days later.
+    Missed days don't move it; their pages are filled in later."""
+    return start_date + timedelta(days=day_number - 1)
 
 
 def is_sub_quest_boundary(day_number: int) -> bool:

@@ -69,6 +69,7 @@ def export_data(db: DBSession, user: User) -> dict:
                 "days": [
                     {
                         "day_number": d.day_number,
+                        "date": _iso(d.quest_date),
                         "opened_on": _iso(d.opened_on),
                         "status": d.status,
                         "mission": d.mission_text,

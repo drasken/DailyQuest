@@ -49,13 +49,13 @@ def test_character_carries_over_to_next_adventure(guest, clock):
     assert character.level == 2 and character.hp == 0 and main_quest.objective == "Second adventure"
 
 
-def test_only_one_close_per_local_day(guest, clock):
+def test_a_page_cannot_be_closed_before_its_date(guest, clock):
     """C2: pacing rule."""
     start_quest(guest)
     play_day(guest, clock, completed=10)
     clock.advance(-1)  # still the same day
     page = guest.get("/quest").text
-    assert "come back tomorrow" in page and "Close Day" not in page
+    assert "you can close it from Friday 2 January" in page and "close-day-button" not in page
 
     dq_id, _ = quest_ids(guest)
     assert dq_id is None  # no close form rendered
@@ -63,21 +63,12 @@ def test_only_one_close_per_local_day(guest, clock):
     with SessionLocal() as db:
         open_day = db.query(DailyQuest).filter_by(main_quest_id=main_quest.id, status="open").one()
     r = guest.post(f"/daily-quests/{open_day.id}/close")
-    assert "already closed a Daily Quest today" in r.text
+    assert "This page is for Friday 2 January" in r.text
     with SessionLocal() as db:
         assert db.get(DailyQuest, open_day.id).status == "open"
 
     clock.advance()
     assert "Close Day" in guest.get("/quest").text
-
-
-def test_skipped_days_have_no_penalty(guest, clock):
-    start_quest(guest)
-    play_day(guest, clock)
-    clock.advance(5)
-    play_day(guest, clock)
-    character, _ = _state(guest)
-    assert character.hp == 0
 
 
 def test_closing_a_closed_day_is_refused(guest, clock):

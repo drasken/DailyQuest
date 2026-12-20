@@ -38,7 +38,7 @@ def test_tally_wording_matches_app_js():
     """app.js re-renders the same sentences client-side; they must not drift."""
     js = (STATIC_DIR / "app.js").read_text()
     for sentence in (
-        "All 10 done: 3 Gold Coins tonight!",
+        "All 10 done: 3 Gold Coins when you close the day!",
         "9 of 10: 2 Gold Coins so far, one more for 3.",
         "8 of 10: 1 Gold Coin so far, one more for 2.",
         " more to earn Gold. Fewer than 8 costs a heart.",

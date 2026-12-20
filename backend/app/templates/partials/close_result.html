@@ -1,6 +1,6 @@
 {% import "partials/icons.html" as icon %}
-{% if already_closed_today %}
-<p class="notice">You've already closed a Daily Quest today. Come back tomorrow.</p>
+{% if too_early %}
+<p class="notice">This page is for {{ daily_quest.quest_date | long_date }}. You can close it from that day on.</p>
 <p><a class="btn btn-primary" href="/quest">Continue</a></p>
 {% else %}
 {% set hearts_left = 3 - character.hp %}
@@ -25,12 +25,16 @@
   {% elif daily_result.hp_damage_taken %}
   <p class="result-icons">{{ icon.heart("is-empty") }}</p>
   <h1 class="result-title">Took 1 wound</h1>
-  <p>Fewer than 8 tasks done. {{ hearts_left | plural("heart") }} left, and tomorrow's mission stays the same.</p>
+  <p>Fewer than 8 tasks done. {{ hearts_left | plural("heart") }} left, and the mission stays the same for the next day.</p>
   {% else %}
   {% set gold = daily_result.gold_coins_earned %}
   <p class="result-icons">{% for _ in range(gold) %}{{ icon.coin() }}{% endfor %}</p>
   <h1 class="result-title">+{{ gold | plural("Gold Coin") }}</h1>
-  <p>{% if gold == 3 %}A perfect day.{% elif gold == 2 %}Nicely done.{% else %}Made it.{% endif %} See you tomorrow.</p>
+  <p>{% if gold == 3 %}A perfect day.{% elif gold == 2 %}Nicely done.{% else %}Made it.{% endif %}</p>
+  {% endif %}
+
+  {% if next_day %}
+  <p class="muted">{% if next_timing == "future" %}See you on {{ next_day.quest_date | weekday }}.{% elif next_timing == "today" %}Today's page is ready.{% else %}Next page to fill in: {{ next_day.quest_date | long_date }}.{% endif %}</p>
   {% endif %}
 
   {% if sub_quest_result %}

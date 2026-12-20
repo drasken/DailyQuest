@@ -156,18 +156,24 @@ else supports. Walked through end to end:
    htmx (=PATCH=, HTML fragment responses). The rules engine isn't involved.
 
 4. *Closing a day* (htmx =POST /daily-quests/{id}/close=):
-   - *Pacing:* at most one Daily Quest per Main Quest may be closed per
-     *local* calendar day. "Local" is the browser's timezone, sent by
+   - *Dated pages:* a Main Quest covers 28 calendar dates in a row, so every
+     day has its own date: =start_date + day_number - 1= (=rules.quest_date=,
+     read through =DailyQuest.quest_date=). It's computed, not stored, so it
+     can't get out of step. A page can be closed on its date or any time later,
+     never before; what counts is the page's date, not when the button is
+     pressed. "Today" is the user's local date: the browser's timezone, sent by
      =static/app.js= in the =dq_tz= cookie (=timeutil.local_today=, UTC
-     fallback). After closing, the page shows the next day ready to prepare,
-     without a Close Day button until tomorrow. Skipped days have no effect.
+     fallback). Missed days stay open and are filled in later, oldest first:
+     they can't be skipped. A new Main Quest always starts on the day it's
+     created, whatever dates the previous one used.
    - The day is claimed with one atomic
      =UPDATE ... WHERE status='open'=; a concurrent second close (two tabs,
      double submit) matches nothing and gets 409, so results are never
      applied twice. A unique =(main_quest_id, day_number)= constraint backs
      this up.
    - =rules.close_daily_quest(tasks_completed)= gives Gold Coins or a wound;
-     =tasks_completed=, =closed_on= and the result are stored on the day.
+     =tasks_completed=, =closed_on= (when the button was pressed) and the
+     result are stored on the day.
    - 3 wounds (=rules.is_dead=) → the Main Quest fails immediately.
    - On days 7/14/21/28 (=rules.is_sub_quest_boundary=):
      =rules.close_sub_quest(week_gold, week_tasks_completed)= awards Platinum
@@ -180,8 +186,9 @@ else supports. Walked through end to end:
 
 5. *Nothing is scheduled.* Nothing happens until the user acts. There is no
    cron/scheduler anywhere by design. (A future opt-in "Iron Mode", where
-   skipped days count as failures, would also be evaluated lazily on the
-   next visit, from the stored =closed_on= dates.)
+   missed days count as failures, would also be evaluated lazily on the next
+   visit: pages whose =quest_date= has passed are closed with the ticks saved
+   on them.)
 
 * Data Model
 
@@ -278,13 +285,13 @@ constraints live on the =Form(...)= parameters.
   lock-in, no monthly cost. Single process: the in-memory rate limiters assume it.
 - Rules: the original PDF's thresholds; the presentation's terminology (Main
   Quest / Sub-Quest / Daily Quest / Gold Coin / Platinum Coin / HP);
-  freeform-text awards; heal on any 3-day perfect streak within a week; one
-  Daily Quest closed per local calendar day.
+  freeform-text awards; heal on any 3-day perfect streak within a week; 28
+  consecutive dated pages, closed on their date or later, none skipped.
 
 * Deferred / Out of Scope
 
-Not in v1: Iron Mode (opt-in: skipped days count as failed), data export and
-account deletion, app-generated loot/equipment, per-day narrative generation,
+Not in v1: Iron Mode (opt-in: missed days count as failed), app-generated
+loot/equipment, per-day narrative generation,
 Party/co-op, in-app Shop, cross-Main-Quest storyline, dice-roller utility.
 
 * Documentation Conventions

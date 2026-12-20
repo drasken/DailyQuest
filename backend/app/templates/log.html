@@ -32,7 +32,7 @@
   <ul class="log-list">
     {% for dq in section.daily_quests %}
     <li class="log-entry">
-      <p class="log-day">Day {{ dq.day_number }} <span class="log-date muted">({{ dq.closed_on }})</span></p>
+      <p class="log-day">Day {{ dq.day_number }} <span class="log-date muted">({{ dq.quest_date }})</span></p>
       <p>{{ dq.mission_text or 'No mission written.' }}</p>
       <p class="log-result">
         {% if dq.hp_damage_taken %}{{ icon.heart("is-empty") }} {{ dq.tasks_completed }} of 10 tasks, 1 wound{% else %}{{ icon.coin() }} {{ dq.tasks_completed }} of 10 tasks, {{ dq.gold_coins_earned | plural("Gold Coin") }}{% endif %}

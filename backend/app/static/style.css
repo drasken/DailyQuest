@@ -541,6 +541,11 @@ input[type='radio']:checked::before {
   color: var(--muted);
 }
 
+.day-date {
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+}
+
 .objective {
   color: var(--muted);
   margin-bottom: 0.85rem;
