@@ -3,13 +3,14 @@ import threading
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DBSession
 
 from app import security
 from app.db import get_db
 from app.models.character import Character
+from app.models.invite import Invite
 from app.models.session import Session
 from app.models.user import User
 from app.routes.deps import get_current_user, get_optional_user
@@ -22,6 +23,7 @@ from app.session_middleware import (
     set_session_cookie,
 )
 from app.templates_config import templates
+from app.timeutil import utcnow
 
 router = APIRouter()
 log = logging.getLogger("dailyquest.auth")
@@ -88,6 +90,124 @@ def continue_as_guest(request: Request, db: DBSession = Depends(get_db)):
     log.info("guest created user=%s ip=%s", user.id, ip)
     response = RedirectResponse("/", status_code=303)
     set_session_cookie(response, request, create_session(db, user), session_ttl(user))
+    return response
+
+
+# --- Create account (invite code) --------------------------------------------
+
+BAD_INVITE = "That invite code doesn't work. Check it, or ask for a new one."
+EMAIL_TAKEN = "An account with this email already exists. Log in instead."
+
+
+def _signup_page(request: Request, status_code=200, error=None, email="", invite_code=""):
+    return templates.TemplateResponse(
+        request,
+        "signup.html",
+        {
+            "closed": security.SIGNUP_MODE == "closed",
+            "error": error,
+            "email": email,
+            "invite_code": invite_code,
+        },
+        status_code=status_code,
+    )
+
+
+@router.get("/signup")
+def signup_form(request: Request, user: User | None = Depends(get_optional_user)):
+    if user is not None and user.is_registered:
+        return RedirectResponse("/", status_code=303)
+    return _signup_page(request)
+
+
+@router.post("/signup")
+def signup(
+    request: Request,
+    email: str = Form(..., max_length=255),
+    password: str = Form(..., max_length=255),
+    confirm_password: str = Form(..., max_length=255),
+    invite_code: str = Form(..., max_length=40),
+    db: DBSession = Depends(get_db),
+):
+    """Create a registered account with a personal invite code, then sign in.
+
+    Order matters: form problems first (they reveal nothing), then the code
+    (limited per connection), and only then whether the email is taken, so
+    only someone holding a valid code can learn that. The code is spent in
+    the same transaction that creates the user, by a conditional UPDATE: two
+    requests with one code can't both succeed.
+    """
+    if security.SIGNUP_MODE == "closed":
+        return _signup_page(request, 403)
+
+    email = security.normalize_email(email)
+    typed_code = invite_code.strip()
+
+    def page(status_code, error):
+        return _signup_page(request, status_code, error, email=email, invite_code=typed_code)
+
+    if not security.is_plausible_email(email):
+        return page(400, "Enter a valid email address.")
+    if password != confirm_password:
+        return page(400, "The two passwords don't match.")
+    problem = security.password_problem(password)
+    if problem:
+        return page(400, problem)
+
+    ip = client_ip(request)
+    ip_key = security.rate_limit_key(ip)
+    # A slot per attempt, taken before the lookup; a good code gives it back.
+    if not security.invite_failures_by_ip.try_acquire(ip_key):
+        log.warning("sign-up rate-limited (invite codes) ip=%s", ip)
+        return page(429, "Too many attempts. Wait an hour and try again.")
+    code_hash = security.hash_invite_code(typed_code)
+    invite = db.scalars(
+        select(Invite).where(Invite.code_hash == code_hash, Invite.used_at.is_(None), Invite.cancelled_at.is_(None))
+    ).first()
+    if invite is None:
+        log.warning("sign-up: invite code refused ip=%s", ip)
+        return page(400, BAD_INVITE)
+    security.invite_failures_by_ip.release(ip_key)
+
+    if db.scalar(select(User.id).where(User.email == email)) is not None:
+        return page(400, EMAIL_TAKEN)  # the code isn't spent
+
+    if not security.signups_by_ip.try_acquire(ip_key):
+        log.warning("sign-up rate-limited (accounts) ip=%s", ip)
+        return page(429, "Too many new accounts from this network. Try again later.")
+    try:
+        password_hash = security.hash_password(password)  # slow: outside the lock
+    except security.PasswordCheckBusy:  # not an attempt: give the slot back
+        security.signups_by_ip.release(ip_key)
+        raise
+
+    with _user_cap_lock:
+        if db.scalar(select(func.count(User.id))) >= security.MAX_USERS:
+            security.signups_by_ip.release(ip_key)
+            log.warning("sign-up refused: user cap %d reached", security.MAX_USERS)
+            return page(503, "No new players can join right now. Please try again later.")
+        user = User(email=email, password_hash=password_hash)
+        db.add(user)
+        try:
+            db.flush()  # the user's id, for the invite
+            spent = db.execute(
+                update(Invite)
+                .where(Invite.id == invite.id, Invite.used_at.is_(None), Invite.cancelled_at.is_(None))
+                .values(used_at=utcnow(), used_by=user.id)
+            )
+            if spent.rowcount != 1:  # used or cancelled meanwhile
+                db.rollback()
+                security.signups_by_ip.release(ip_key)
+                return page(400, BAD_INVITE)
+            db.commit()  # inside the lock: the next request's count must see this row
+        except IntegrityError:  # the same email registered meanwhile
+            db.rollback()
+            security.signups_by_ip.release(ip_key)
+            return page(400, EMAIL_TAKEN)
+
+    log.info("account created user=%s invite=%d ip=%s", user.id, invite.id, ip)
+    response = RedirectResponse("/", status_code=303)
+    _signed_in_response(request, db, user, response)
     return response
 
 

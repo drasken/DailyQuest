@@ -3,7 +3,6 @@ limit, user cap, password-change limiter and security logging."""
 
 import logging
 
-import pytest
 from conftest import make_client, make_guest, play_day, quest_ids, register, start_quest
 from fastapi import HTTPException
 
@@ -143,15 +142,6 @@ def test_password_change_limiter_is_separate_from_login(guest):
 
 
 # --- Security logging --------------------------------------------------------
-
-
-@pytest.fixture
-def seclog(caplog):
-    logger = logging.getLogger("dailyquest")
-    logger.addHandler(caplog.handler)
-    caplog.set_level(logging.INFO, logger="dailyquest")
-    yield caplog
-    logger.removeHandler(caplog.handler)
 
 
 def test_failed_login_logged_without_full_email_or_password(seclog):

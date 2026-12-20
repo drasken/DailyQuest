@@ -22,5 +22,6 @@
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
   <button type="submit" class="btn-primary btn-block">Log In</button>
 </form>
+{% if signup_open() %}<p class="muted">No account yet? <a href="/signup">Create one</a> with your invite code.</p>{% endif %}
 <p class="back-link"><a href="/">Back</a></p>
 {% endblock %}

@@ -236,6 +236,11 @@ guest_creations_by_ip = RateLimiter(max_events=10, window_seconds=60 * 60)
 credential_checks_by_user = RateLimiter(max_events=5, window_seconds=60 * 60)
 credential_checks_by_ip = RateLimiter(max_events=20, window_seconds=60 * 60)
 
+# Sign-up, per client IP: wrong invite codes (a slot is taken before the
+# lookup and given back when the code is good), and accounts created.
+invite_failures_by_ip = RateLimiter(max_events=10, window_seconds=60 * 60)
+signups_by_ip = RateLimiter(max_events=5, window_seconds=60 * 60)
+
 ALL_LIMITERS = (
     login_failures_by_email,
     login_failures_by_ip,
@@ -243,6 +248,8 @@ ALL_LIMITERS = (
     guest_creations_by_ip,
     credential_checks_by_user,
     credential_checks_by_ip,
+    invite_failures_by_ip,
+    signups_by_ip,
 )
 
 
@@ -259,10 +266,24 @@ def acquire_all(*pairs: tuple[RateLimiter, str]) -> bool:
     return True
 
 
-# Hard ceiling on the number of users. "Continue as Guest" is the only way a
-# user row is created, so this bounds database growth even if a bot gets past
-# the per-IP limit (or the Cloudflare Access gate is ever removed).
+# Hard ceiling on the number of users, checked wherever a user row is created
+# (sign-up, and "Continue as Guest" until Guests are removed): it bounds
+# database growth even if a bot gets past the per-IP limits.
 MAX_USERS = int(os.environ.get("DQ_MAX_USERS", "100"))
+
+# Who may create an account (DQ_SIGNUP): "invite" = anyone with a personal
+# invite code (the alpha), "closed" = nobody new, current players carry on
+# (an emergency brake). "open" will come with email confirmation. Anything
+# else counts as "closed": a typo in the setting must not open the doors.
+SIGNUP_MODES = ("invite", "closed")
+
+
+def signup_mode(setting: str) -> str:
+    mode = setting.strip().lower()
+    return mode if mode in SIGNUP_MODES else "closed"
+
+
+SIGNUP_MODE = signup_mode(os.environ.get("DQ_SIGNUP", "invite"))
 
 
 def client_ip(request) -> str:

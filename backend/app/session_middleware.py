@@ -43,7 +43,7 @@ REGISTERED_SESSION_TTL = timedelta(days=30)
 REFRESH_INTERVAL = timedelta(days=1)
 
 # Reachable without a session. Keep in sync with routes/auth.py.
-PUBLIC_PATHS = {"/welcome", "/welcome/guest", "/login", "/health", "/about", "/rules", "/privacy"}
+PUBLIC_PATHS = {"/welcome", "/welcome/guest", "/login", "/signup", "/health", "/about", "/rules", "/privacy"}
 # Bypass session handling completely (no DB lookup at all).
 SKIP_PREFIXES = ("/static/",)
 

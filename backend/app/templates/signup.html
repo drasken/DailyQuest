@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Create account{% endblock %}
+{% block home_link %}{% endblock %}
+{% block content %}
+<h1>Create account</h1>
+{% if closed %}
+<p class="notice">Sign-up is closed right now. If you already have an account, <a href="/login">log in</a>.</p>
+{% else %}
+<p class="muted">DailyQuestRPG is in a closed test. You need a personal invite code to join.</p>
+<form method="post" action="/signup">
+  <div class="field">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" maxlength="255" autocomplete="username" value="{{ email }}" required />
+  </div>
+  <div class="field">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" minlength="8" maxlength="72" autocomplete="new-password" required />
+  </div>
+  <div class="field">
+    <label for="confirm_password">Password again</label>
+    <input id="confirm_password" name="confirm_password" type="password" minlength="8" maxlength="72" autocomplete="new-password" required />
+  </div>
+  <div class="field">
+    <label for="invite_code">Invite code</label>
+    <input id="invite_code" name="invite_code" type="text" maxlength="30" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKLM" value="{{ invite_code }}" required />
+  </div>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <button type="submit" class="btn-primary btn-block">Create account</button>
+</form>
+<p class="muted">How we handle your data: <a href="/privacy">Privacy</a>.</p>
+{% endif %}
+<p class="back-link"><a href="/">Back</a></p>
+{% endblock %}

@@ -1,5 +1,6 @@
 """Shared fixtures. DATABASE_URL must be set before anything imports app.db."""
 
+import logging
 import os
 import re
 import tempfile
@@ -120,3 +121,12 @@ def play_day(client, clock, completed: int = 10):
 
 def text_of(html: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
+
+
+@pytest.fixture
+def seclog(caplog):
+    logger = logging.getLogger("dailyquest")
+    logger.addHandler(caplog.handler)
+    caplog.set_level(logging.INFO, logger="dailyquest")
+    yield caplog
+    logger.removeHandler(caplog.handler)
