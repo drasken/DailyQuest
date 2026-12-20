@@ -1,5 +1,6 @@
 """End-to-end game flow through HTTP. Audit findings C1-C4 and the rules spec."""
 
+import pytest
 from conftest import play_day, quest_ids, start_quest, text_of
 
 from app.db import SessionLocal
@@ -204,3 +205,50 @@ def test_save_error_notice_is_announced(player, clock):
     start_quest(player)
     page = player.get("/quest").text
     assert '<p id="autosave-error" class="error" role="status" hidden>' in page
+
+
+# --- New-quest form (BUG6) -----------------------------------------------------
+
+QUEST_FORM = {"character_name": "Dunyar", "objective": "o", "major_award": "Wyvern", "minor_award": "Wolf"}
+
+
+def test_line_breaks_count_as_the_browser_counts_them(player, clock):
+    """A form sends each line break as two characters (CR LF): 999 characters
+    with 9 line breaks passed the browser's 1000 limit but were refused."""
+    objective = ("x" * 99 + "\r\n") * 9 + "x" * 99  # 999 as typed, 1008 as sent
+    r = player.post("/quest/new", data={**QUEST_FORM, "objective": objective}, follow_redirects=False)
+    assert r.status_code == 303
+    _, main_quest = _state(player)
+    assert main_quest.objective == objective.replace("\r\n", "\n") and len(main_quest.objective) == 999
+
+
+def test_too_long_text_is_refused_with_the_form_kept(player, clock):
+    r = player.post("/quest/new", data={**QUEST_FORM, "objective": "x" * 1001, "character_description": "Brave"})
+    assert r.status_code == 400 and "The objective is too long: at most 1000 characters." in r.text
+    assert 'value="Dunyar"' in r.text and ">Brave</textarea>" in r.text and 'value="Wyvern"' in r.text
+
+
+@pytest.mark.parametrize("field", ["character_name", "objective", "major_award", "minor_award"])
+def test_spaces_only_are_refused(player, clock, field):
+    r = player.post("/quest/new", data={**QUEST_FORM, field: "  \r\n "}, follow_redirects=False)
+    assert r.status_code == 400 and "can&#39;t be empty" in r.text
+    with SessionLocal() as db:
+        assert db.query(MainQuest).count() == 0
+
+
+def test_text_is_trimmed(player, clock):
+    player.post("/quest/new", data={**QUEST_FORM, "character_name": "  Dunyar \r\n"})
+    character, _ = _state(player)
+    assert character.name == "Dunyar"
+
+
+def test_typed_text_is_escaped_when_the_form_comes_back(player, clock):
+    r = player.post("/quest/new", data={**QUEST_FORM, "character_name": "<script>x</script>", "objective": " "})
+    assert r.status_code == 400
+    assert "<script>x</script>" not in r.text and "&lt;script&gt;x&lt;/script&gt;" in r.text
+
+
+def test_second_active_quest_keeps_the_form(player, clock):
+    start_quest(player)
+    r = player.post("/quest/new", data={**QUEST_FORM, "objective": "Another tower"})
+    assert r.status_code == 409 and "already exists" in r.text and ">Another tower</textarea>" in r.text

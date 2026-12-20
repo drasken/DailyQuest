@@ -81,29 +81,76 @@ def create_daily_quest(
     return daily_quest
 
 
+# The new-quest form's fields: (name, label, most characters, required).
+# The limits match the form's maxlength attributes.
+QUEST_FIELDS = (
+    ("character_name", "The hero's name", 100, True),
+    ("character_description", "Who they are", 1000, False),
+    ("objective", "The objective", 1000, True),
+    ("major_award", "The Major Award", 255, True),
+    ("minor_award", "The Minor Award", 255, True),
+)
+
+
+def clean_text(value: str) -> str:
+    """Line breaks as one character each, as the browser counts them (a form
+    sends each one as two, CR LF), and no spaces around the text."""
+    return value.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def quest_form_problem(form: dict[str, str]) -> str | None:
+    for name, label, limit, required in QUEST_FIELDS:
+        if required and not form[name]:
+            return f"{label} can't be empty."
+        if len(form[name]) > limit:
+            return f"{label} is too long: at most {limit} characters."
+    return None
+
+
 @router.get("/quest/new")
 def new_quest_form(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if active_main_quest_for(db, user) is not None:
         return RedirectResponse("/quest", status_code=303)
     character = db.query(Character).filter(Character.user_id == user.id).first()
-    return templates.TemplateResponse(request, "quest_new.html", {"character": character})
+    form = {name: "" for name, *_ in QUEST_FIELDS}
+    if character is not None:  # the hero carries over to the next adventure
+        form.update(character_name=character.name, character_description=character.description)
+    return templates.TemplateResponse(request, "quest_new.html", {"form": form})
 
 
 @router.post("/quest/new")
 def create_quest(
     request: Request,
-    character_name: str = Form(..., min_length=1, max_length=100),
-    character_description: str = Form("", max_length=1000),
-    objective: str = Form(..., min_length=1, max_length=1000),
-    major_award: str = Form(..., min_length=1, max_length=255),
-    minor_award: str = Form(..., min_length=1, max_length=255),
+    # Generous limits here (a line break arrives as two characters); the real
+    # ones are checked after clean_text, by quest_form_problem.
+    character_name: str = Form("", max_length=400),
+    character_description: str = Form("", max_length=4000),
+    objective: str = Form("", max_length=4000),
+    major_award: str = Form("", max_length=1000),
+    minor_award: str = Form("", max_length=1000),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    def conflict():
+    form = {
+        "character_name": clean_text(character_name),
+        "character_description": clean_text(character_description),
+        "objective": clean_text(objective),
+        "major_award": clean_text(major_award),
+        "minor_award": clean_text(minor_award),
+    }
+
+    def form_again(status_code: int, error: str):
+        """The form with everything as typed, so nothing is lost."""
         return templates.TemplateResponse(
-            request, "quest_new.html", {"error": "An active Main Quest already exists."}, status_code=409
+            request, "quest_new.html", {"form": form, "error": error}, status_code=status_code
         )
+
+    def conflict():
+        return form_again(409, "An active Main Quest already exists.")
+
+    problem = quest_form_problem(form)
+    if problem:
+        return form_again(400, problem)
 
     if active_main_quest_for(db, user) is not None:
         return conflict()
@@ -112,10 +159,10 @@ def create_quest(
     # over (PDF ch.5: "Update the PC data... Make a new adventure").
     character = db.query(Character).filter(Character.user_id == user.id).first()
     if character is None:
-        character = Character(user_id=user.id, name=character_name)
+        character = Character(user_id=user.id, name=form["character_name"])
         db.add(character)
-    character.name = character_name
-    character.description = character_description
+    character.name = form["character_name"]
+    character.description = form["character_description"]
     character.hp = 0  # wounds reset for a new adventure
 
     today = local_today(request)
@@ -123,9 +170,9 @@ def create_quest(
         db.flush()
         main_quest = MainQuest(
             character_id=character.id,
-            objective=objective,
-            major_award=major_award,
-            minor_award=minor_award,
+            objective=form["objective"],
+            major_award=form["major_award"],
+            minor_award=form["minor_award"],
             start_date=today,
             status=MainQuestStatus.ACTIVE,
         )

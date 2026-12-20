@@ -7,23 +7,23 @@
 <form method="post" action="/quest/new">
   <div class="field">
     <label for="character_name">Hero's name</label>
-    <input id="character_name" name="character_name" type="text" maxlength="100" value="{{ character.name if character else '' }}" required />
+    <input id="character_name" name="character_name" type="text" maxlength="100" value="{{ form.character_name }}" required />
   </div>
   <div class="field">
     <label for="character_description">Who they are <span class="muted">(optional)</span></label>
-    <textarea id="character_description" name="character_description" maxlength="1000" rows="3">{{ character.description if character else '' }}</textarea>
+    <textarea id="character_description" name="character_description" maxlength="1000" rows="3">{{ form.character_description }}</textarea>
   </div>
   <div class="field">
     <label for="objective">Objective</label>
-    <textarea id="objective" name="objective" maxlength="1000" rows="3" placeholder="e.g. Finish the first draft of my novel" required></textarea>
+    <textarea id="objective" name="objective" maxlength="1000" rows="3" placeholder="e.g. Finish the first draft of my novel" required>{{ form.objective }}</textarea>
   </div>
   <div class="field">
     <label for="major_award">Major Award <span class="muted">(for full success)</span></label>
-    <input id="major_award" name="major_award" type="text" maxlength="255" placeholder="e.g. A weekend in the mountains" required />
+    <input id="major_award" name="major_award" type="text" maxlength="255" placeholder="e.g. A weekend in the mountains" value="{{ form.major_award }}" required />
   </div>
   <div class="field">
     <label for="minor_award">Minor Award <span class="muted">(for partial success)</span></label>
-    <input id="minor_award" name="minor_award" type="text" maxlength="255" placeholder="e.g. A new book" required />
+    <input id="minor_award" name="minor_award" type="text" maxlength="255" placeholder="e.g. A new book" value="{{ form.minor_award }}" required />
   </div>
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
   <button type="submit" class="btn-primary btn-block">Begin the adventure</button>
