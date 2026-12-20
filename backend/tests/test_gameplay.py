@@ -163,3 +163,27 @@ def test_saving_a_task_answers_saved_without_sending_the_row(guest, clock):
     page = guest.get("/quest").text
     assert 'value="Feed the wyvern"' in page and page.count("checked") == 1
     assert 'hx-swap="outerHTML"' not in page and 'hx-target="closest .task-row"' not in page
+
+
+def test_text_saves_while_typing_and_ticks_at_once(guest, clock):
+    """BUG2: text fields save ~1 s after typing stops (and on leaving the
+    field); checkboxes save on every change."""
+    start_quest(guest)
+    page = guest.get("/quest").text
+    debounced = 'hx-trigger="input changed delay:800ms, change"'
+    assert page.count(debounced) == 11  # the mission + 10 task texts
+    assert page.count('hx-trigger="change"') == 10  # the 10 checkboxes
+
+
+def test_save_sent_while_leaving_the_page_is_accepted(guest, clock):
+    """app.js re-sends unconfirmed fields with fetch(keepalive) when the page is
+    left: a plain same-origin PATCH, without htmx's headers."""
+    start_quest(guest)
+    dq_id, tasks = quest_ids(guest)
+    same_origin = {"Sec-Fetch-Site": "same-origin"}
+    r = guest.patch(f"/tasks/{tasks[1]}", data={"text": "Last words", "completed": "on"}, headers=same_origin)
+    assert r.status_code == 204
+    r = guest.patch(f"/daily-quests/{dq_id}", data={"mission_text": "Cross the bridge"}, headers=same_origin)
+    assert r.status_code == 204
+    page = guest.get("/quest").text
+    assert 'value="Last words"' in page and ">Cross the bridge</textarea>" in page

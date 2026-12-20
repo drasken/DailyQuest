@@ -46,7 +46,7 @@
     maxlength="2000"
     placeholder="What's the scene? e.g. Cross the bridge before dusk"
     hx-patch="/daily-quests/{{ daily_quest.id }}"
-    hx-trigger="change"
+    hx-trigger="input changed delay:800ms, change"
     hx-swap="none"
   >{{ daily_quest.mission_text }}</textarea>
 </div>

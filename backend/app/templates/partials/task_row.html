@@ -19,7 +19,7 @@
     placeholder="Task {{ task.position + 1 }}"
     aria-label="Task {{ task.position + 1 }}"
     hx-patch="/tasks/{{ task.id }}"
-    hx-trigger="change"
+    hx-trigger="input changed delay:800ms, change"
     hx-include="closest .task-row"
     hx-swap="none"
   />

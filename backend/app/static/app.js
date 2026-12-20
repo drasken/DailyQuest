@@ -50,6 +50,74 @@ document.addEventListener('DOMContentLoaded', function () {
   document.addEventListener('htmx:sendError', showError)
 })()
 
+// Quest page: don't lose the last change when the page goes away. Text saves
+// about a second after typing stops (hx-trigger in the templates), and a save
+// that's still queued or running is cancelled by the browser when you follow
+// a link, reload, or the phone closes the app. So when the page is hidden or
+// left, every field the server hasn't confirmed yet is sent once more with
+// fetch(keepalive), which the browser finishes even after the page is gone.
+// Saves are idempotent (they store the whole row), so a duplicate is harmless.
+;(function () {
+  var confirmed = new WeakMap() // field -> value the server last accepted
+  var pending = new WeakMap() // xhr -> [[field, value sent], ...]
+
+  function current(el) {
+    return el.type === 'checkbox' ? el.checked : el.value
+  }
+  function saved(el) {
+    if (confirmed.has(el)) return confirmed.get(el)
+    return el.type === 'checkbox' ? el.defaultChecked : el.defaultValue // as the server rendered it
+  }
+  function fieldsOf(el) {
+    var row = el.closest('.task-row')
+    return row ? Array.prototype.slice.call(row.querySelectorAll('.autosave')) : [el]
+  }
+
+  document.addEventListener('htmx:beforeRequest', function (e) {
+    var el = e.detail.elt
+    if (!el.classList || !el.classList.contains('autosave')) return
+    pending.set(e.detail.xhr, fieldsOf(el).map(function (f) { return [f, current(f)] }))
+  })
+  document.addEventListener('htmx:afterRequest', function (e) {
+    var sent = pending.get(e.detail.xhr)
+    if (!sent || !e.detail.successful) return
+    sent.forEach(function (pair) { confirmed.set(pair[0], pair[1]) })
+  })
+
+  function send(url, fields) {
+    try {
+      fetch(url, { method: 'PATCH', body: new URLSearchParams(fields), keepalive: true, credentials: 'same-origin' })
+        .catch(function () {})
+    } catch (err) {}
+  }
+  function flush() {
+    var rows = []
+    document.querySelectorAll('.autosave').forEach(function (el) {
+      if (current(el) === saved(el)) return
+      var row = el.closest('.task-row')
+      if (!row) {
+        send(el.getAttribute('hx-patch'), { mission_text: el.value })
+        confirmed.set(el, el.value)
+      } else if (rows.indexOf(row) < 0) {
+        rows.push(row)
+      }
+    })
+    rows.forEach(function (row) {
+      var text = row.querySelector('input[type="text"]')
+      var box = row.querySelector('input[type="checkbox"]')
+      var fields = { text: text.value }
+      if (box.checked) fields.completed = 'on' // as the form would send it
+      send(text.getAttribute('hx-patch'), fields)
+      confirmed.set(text, text.value)
+      confirmed.set(box, box.checked)
+    })
+  }
+  window.addEventListener('pagehide', flush)
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') flush()
+  })
+})()
+
 // Quest page: the tally under the tasks (slots 8-10 earn Gold). The server
 // renders it; this keeps it current as tasks are ticked. Wording matches
 // templates/partials/tally_text.html.
