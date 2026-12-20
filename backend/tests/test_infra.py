@@ -77,3 +77,44 @@ def test_rate_limiter_memory_is_bounded(monkeypatch):
     clock[0] = 120.0  # all of those have expired
     limiter.hit("fresh")
     assert len(limiter._events) == 1
+
+
+# --- Database under load (PERF1) and in error messages (SEC1) ---------------
+
+
+def test_burst_of_requests_does_not_freeze_the_app(guest):
+    """100 signed-in page loads at once. With the old shared pool of 15
+    connections, requests held a connection while waiting for one of the 40
+    worker threads, threads waited for a connection, and everything stalled
+    until the 30 s pool timeout (report PERF1)."""
+    import asyncio
+    import time
+
+    import httpx
+
+    from app.main import app
+
+    cookies = dict(guest.cookies)
+
+    async def burst():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver", cookies=cookies) as c:
+            return await asyncio.wait_for(asyncio.gather(*(c.get("/quest") for _ in range(100))), timeout=20)
+
+    started = time.monotonic()
+    responses = asyncio.run(burst())
+    assert [r.status_code for r in responses] == [200] * 100
+    assert time.monotonic() - started < 15
+
+
+def test_database_errors_do_not_contain_saved_values():
+    """A failed statement must not carry what the player wrote: uvicorn logs
+    the exception text, and that text used to include the parameters (SEC1)."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+
+    from app.db import engine
+
+    with pytest.raises(DBAPIError) as info, engine.connect() as conn:
+        conn.execute(text("INSERT INTO no_such_table VALUES (:v)"), {"v": "MY SECRET JOURNAL LINE"})
+    assert "MY SECRET JOURNAL LINE" not in str(info.value)

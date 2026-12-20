@@ -3,15 +3,30 @@ from pathlib import Path
 
 from sqlalchemy import MetaData, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.pool import NullPool
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///./dailyquest.db")
 
-if DATABASE_URL.startswith("sqlite:///"):
-    _raw_path = DATABASE_URL.removeprefix("sqlite:///")
-    if _raw_path and _raw_path != ":memory:":
-        Path(_raw_path).parent.mkdir(parents=True, exist_ok=True)
+_raw_path = DATABASE_URL.removeprefix("sqlite:///") if DATABASE_URL.startswith("sqlite:///") else ""
+_SQLITE_FILE = bool(_raw_path) and _raw_path != ":memory:"
+if _SQLITE_FILE:
+    Path(_raw_path).parent.mkdir(parents=True, exist_ok=True)
 
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+_engine_options: dict = {
+    "connect_args": {"check_same_thread": False},
+    # Error messages must not carry the statement's values (journal text,
+    # emails, password hashes): uvicorn writes them to the log.
+    "hide_parameters": True,
+}
+if _SQLITE_FILE:
+    # A new SQLite connection per checkout instead of a shared pool of 15.
+    # With the pool, a burst of requests froze the app: requests held a
+    # connection while waiting for a worker thread, threads waited for a
+    # connection, until the 30 s timeout. Opening a SQLite file is cheap.
+    # (An in-memory database lives in one connection, so it keeps the pool.)
+    _engine_options["poolclass"] = NullPool
+
+engine = create_engine(DATABASE_URL, **_engine_options)
 
 
 @event.listens_for(engine, "connect")
