@@ -3,13 +3,6 @@
 {% block home_link %}{% endblock %}
 {% block content %}
 <h1>Log In</h1>
-{% if guest_has_progress %}
-<p class="notice">
-  You're playing as a Guest. Logging in to another account leaves this Guest's
-  progress behind for good. To keep it, <a href="/settings">add login credentials</a>
-  to it instead.
-</p>
-{% endif %}
 <form method="post" action="/login">
   <div class="field">
     <label for="email">Email</label>

@@ -2,18 +2,23 @@
 
 from datetime import timedelta
 
-from conftest import make_client, make_guest, register, start_quest
+import pytest
+from conftest import PASSWORD, make_client, make_player, sign_up
 
 from app.db import SessionLocal
 from app.models.session import Session
 from app.models.user import User
 from app.security import hash_session_token
-from app.session_middleware import ANONYMOUS_SESSION_TTL, REFRESH_INTERVAL, purge_stale_sessions_and_guests
+from app.session_middleware import REFRESH_INTERVAL, SESSION_TTL, purge_expired_sessions
 from app.timeutil import utcnow
 
 
 def _session_cookies(response, name="dq_session"):
     return [h for h in response.headers.get_list("set-cookie") if h.startswith(name + "=")]
+
+
+def _login(client, email="hero@example.com", password=PASSWORD):
+    return client.post("/login", data={"email": email, "password": password}, follow_redirects=False)
 
 
 def test_anonymous_visitor_is_sent_to_welcome(client):
@@ -26,17 +31,25 @@ def test_htmx_request_without_session_gets_full_page_redirect(client):
     assert r.headers.get("hx-redirect") == "/welcome"
 
 
-def test_guest_cookie_flags_over_http(client):
-    r = client.post("/welcome/guest", follow_redirects=False)
-    (cookie,) = _session_cookies(r)
+@pytest.mark.parametrize("path", ["/welcome/guest", "/settings/add-credentials"])
+def test_guest_routes_are_gone(player, path):
+    """Guests were abandoned on 2026-12-20: no way to create an account
+    without an invite, nor to replace an account's credentials (A4)."""
+    data = {"email": "thief@example.com", "password": "x" * 8, "confirm_password": "x" * 8}
+    assert player.post(path, data=data, follow_redirects=False).status_code == 404
+
+
+def test_session_cookie_flags_over_http(client):
+    make_player("flags@example.com").__exit__(None, None, None)  # an account made elsewhere
+    (cookie,) = _session_cookies(_login(client, "flags@example.com"))
     assert "HttpOnly" in cookie and "SameSite=lax" in cookie and "Secure" not in cookie
 
 
-def test_cookie_is_secure_over_https():
+def test_cookie_is_secure_over_https(player):
     """S7: over HTTPS the cookie uses the __Host- prefix (Secure, Path=/, no
     Domain), so a sibling subdomain can't plant or overwrite it."""
     with make_client(base_url="https://testserver") as c:
-        r = c.post("/welcome/guest", follow_redirects=False)
+        r = _login(c)
         assert _session_cookies(r) == []
         (cookie,) = _session_cookies(r, "__Host-dq_session")
         assert "Secure" in cookie and "Path=/" in cookie and "Domain" not in cookie
@@ -50,38 +63,30 @@ def test_cookie_is_secure_over_https():
         assert c.get("/", follow_redirects=False).status_code == 303
 
 
-def test_only_token_hash_is_stored(guest):
-    token = guest.cookies.get("dq_session")
+def test_only_token_hash_is_stored(player):
+    token = player.cookies.get("dq_session")
     with SessionLocal() as db:
         assert db.get(Session, token) is None
         assert db.get(Session, hash_session_token(token)) is not None
 
 
-def test_login_from_guest_session_switches_account():
-    """A1: the old guest cookie used to be re-set after login, silently undoing it."""
-    owner = make_guest()
-    email, password = register(owner)
-
-    other = make_guest()
+def test_login_while_signed_in_switches_account():
+    """A1: the old session cookie used to be re-set after login, silently undoing it."""
+    make_player("owner@example.com").__exit__(None, None, None)
+    other = make_player()
     old_token = other.cookies.get("dq_session")
-    r = other.post("/login", data={"email": email, "password": password}, follow_redirects=False)
+    r = _login(other, "owner@example.com")
     assert r.status_code == 303
     assert len(_session_cookies(r)) == 1
     assert other.cookies.get("dq_session") != old_token
-    assert "Logged in as hero@example.com" in other.get("/").text
-    with SessionLocal() as db:  # the abandoned guest session is gone
+    assert "Logged in as owner@example.com" in other.get("/").text
+    with SessionLocal() as db:  # the replaced session is gone
         assert db.get(Session, hash_session_token(old_token)) is None
 
 
-def test_login_page_warns_guest_with_progress(guest, clock):
-    assert "leaves this Guest" not in guest.get("/login").text
-    start_quest(guest)
-    assert "leaves this Guest" in guest.get("/login").text
-
-
-def test_logout_revokes_session(guest):
-    token = guest.cookies.get("dq_session")
-    r = guest.post("/logout", follow_redirects=False)
+def test_logout_revokes_session(player):
+    token = player.cookies.get("dq_session")
+    r = player.post("/logout", follow_redirects=False)
     assert r.headers["location"] == "/welcome"
     (cookie,) = _session_cookies(r)
     assert "Max-Age=0" in cookie or 'dq_session=""' in cookie
@@ -90,151 +95,100 @@ def test_logout_revokes_session(guest):
     assert c.get("/", follow_redirects=False).status_code == 303
 
 
-def test_session_expiry_slides_in_db(guest):
+def test_signing_up_gives_a_30_day_session(client):
+    sign_up(client)
+    token = client.cookies.get("dq_session")
+    with SessionLocal() as db:
+        expires = db.get(Session, hash_session_token(token)).expires_at
+        assert utcnow() + timedelta(days=29) < expires < utcnow() + timedelta(days=31)
+
+
+def test_session_expiry_slides_in_db(player):
     """A5: expires_at is renewed (throttled) and the cookie re-sent."""
-    token_hash = hash_session_token(guest.cookies.get("dq_session"))
+    token_hash = hash_session_token(player.cookies.get("dq_session"))
     with SessionLocal() as db:
         s = db.get(Session, token_hash)
         s.expires_at = utcnow() + timedelta(days=10)
         db.commit()
-    r = guest.get("/")
+    r = player.get("/")
     assert len(_session_cookies(r)) == 1
     with SessionLocal() as db:
-        assert db.get(Session, token_hash).expires_at > utcnow() + ANONYMOUS_SESSION_TTL - REFRESH_INTERVAL
-    assert _session_cookies(guest.get("/")) == []  # no write/cookie on every request
+        assert db.get(Session, token_hash).expires_at > utcnow() + SESSION_TTL - REFRESH_INTERVAL
+    assert _session_cookies(player.get("/")) == []  # no write/cookie on every request
 
 
-def test_expired_session_redirects(guest):
+def test_expired_session_redirects(player):
     with SessionLocal() as db:
-        s = db.get(Session, hash_session_token(guest.cookies.get("dq_session")))
+        s = db.get(Session, hash_session_token(player.cookies.get("dq_session")))
         s.expires_at = utcnow() - timedelta(seconds=1)
         db.commit()
-    assert guest.get("/", follow_redirects=False).status_code == 303
+    assert player.get("/", follow_redirects=False).status_code == 303
 
 
-def test_registering_gives_registered_lifetime_session(guest):
-    old = guest.cookies.get("dq_session")
-    register(guest)
-    new = guest.cookies.get("dq_session")
-    assert new != old  # rotated
-    with SessionLocal() as db:
-        s = db.get(Session, hash_session_token(new))
-        assert s.expires_at < utcnow() + timedelta(days=31)
-
-
-def test_overlong_password_is_a_clean_error_not_a_crash(guest):
+def test_overlong_password_is_a_clean_error_not_a_crash(client):
     """A2: bcrypt>=5 raises on >72 bytes."""
     pw = "a" * 80
-    r = guest.post("/settings/add-credentials", data={"email": "a@b.co", "password": pw, "confirm_password": pw})
+    form = {"email": "a@b.co", "password": pw, "confirm_password": pw, "invite_code": "x"}
+    r = client.post("/signup", data=form)
     assert r.status_code == 400 and "72 bytes" in r.text
-    register(guest, email="a@b.co")
-    r = make_client().post("/login", data={"email": "a@b.co", "password": pw})
-    assert r.status_code == 401
+    sign_up(client, "a@b.co")
+    assert make_client().post("/login", data={"email": "a@b.co", "password": pw}).status_code == 401
 
 
-def test_email_is_normalized(guest):
-    register(guest, email="  Hero@Example.COM ")
+def test_email_is_normalized(client):
+    sign_up(client, "  Hero@Example.COM ")
     with SessionLocal() as db:
         assert db.query(User).filter(User.email == "hero@example.com").count() == 1
-    r = make_client().post(
-        "/login", data={"email": "HERO@example.com", "password": "correct horse"}, follow_redirects=False
-    )
-    assert r.status_code == 303
+    assert _login(make_client(), "HERO@example.com").status_code == 303
 
 
-def test_invalid_email_rejected(guest):
-    r = guest.post(
-        "/settings/add-credentials", data={"email": "nope", "password": "x" * 8, "confirm_password": "x" * 8}
-    )
-    assert r.status_code == 400
-
-
-def test_duplicate_email_rejected(guest):
-    register(guest)
-    other = make_guest()
-    r = other.post(
-        "/settings/add-credentials",
-        data={"email": "HERO@example.com", "password": "x" * 8, "confirm_password": "x" * 8},
-    )
-    assert r.status_code == 400 and "already in use" in r.text
-
-
-def test_credentials_cannot_be_overwritten(guest):
-    """A4: a stolen session must not be able to replace email/password."""
-    register(guest)
-    r = guest.post(
-        "/settings/add-credentials",
-        data={"email": "thief@example.com", "password": "x" * 8, "confirm_password": "x" * 8},
-    )
-    assert r.status_code == 409
-
-
-def test_change_password_requires_current_and_revokes_other_sessions(guest):
-    email, password = register(guest)
+def test_change_password_requires_current_and_revokes_other_sessions(player):
     other_device = make_client()
-    other_device.post("/login", data={"email": email, "password": password})
+    _login(other_device)
 
-    r = guest.post(
+    r = player.post(
         "/settings/change-password",
         data={"current_password": "wrong pass", "new_password": "n" * 10, "confirm_password": "n" * 10},
     )
     assert r.status_code == 400
 
-    r = guest.post(
+    r = player.post(
         "/settings/change-password",
-        data={"current_password": password, "new_password": "n" * 10, "confirm_password": "n" * 10},
+        data={"current_password": PASSWORD, "new_password": "n" * 10, "confirm_password": "n" * 10},
     )
     assert r.status_code == 200
-    assert guest.get("/", follow_redirects=False).status_code == 200
+    assert player.get("/", follow_redirects=False).status_code == 200
     assert other_device.get("/", follow_redirects=False).status_code == 303
-    assert (
-        make_client().post("/login", data={"email": email, "password": "n" * 10}, follow_redirects=False).status_code
-        == 303
-    )
+    assert _login(make_client(), password="n" * 10).status_code == 303
 
 
-def test_logout_other_devices(guest):
-    email, password = register(guest)
+def test_logout_other_devices(player):
     other_device = make_client()
-    other_device.post("/login", data={"email": email, "password": password})
-    guest.post("/settings/logout-others")
+    _login(other_device)
+    player.post("/settings/logout-others")
     assert other_device.get("/", follow_redirects=False).status_code == 303
-    assert guest.get("/", follow_redirects=False).status_code == 200
+    assert player.get("/", follow_redirects=False).status_code == 200
 
 
-def test_login_is_rate_limited_per_email(guest):
+def test_login_is_rate_limited_per_email(player):
     """A3"""
-    email, password = register(guest)
     attacker = make_client()
     for _ in range(5):
-        assert attacker.post("/login", data={"email": email, "password": "wrong pass"}).status_code == 401
-    r = attacker.post("/login", data={"email": email, "password": password})
-    assert r.status_code == 429
+        assert _login(attacker, password="wrong pass").status_code == 401
+    assert _login(attacker).status_code == 429
 
 
-def test_guest_creation_is_rate_limited(client):
-    """A10"""
-    codes = []
-    for _ in range(11):
-        c = make_client()
-        codes.append(c.post("/welcome/guest", follow_redirects=False).status_code)
-    assert codes[:10] == [303] * 10 and codes[10] == 429
+def test_signed_in_player_skips_login_and_welcome(player):
+    for path in ("/login", "/welcome", "/signup"):
+        r = player.get(path, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/"
 
 
-def test_second_guest_click_reuses_identity(guest):
-    token = guest.cookies.get("dq_session")
-    guest.post("/welcome/guest", follow_redirects=False)
-    assert guest.cookies.get("dq_session") == token
-
-
-def test_purge_removes_unreachable_guests_only(guest, clock):
-    start_quest(guest)
-    registered = make_guest()
-    register(registered, email="keep@example.com")
+def test_purge_deletes_expired_sessions_never_accounts(player):
     with SessionLocal() as db:
-        db.query(Session).delete()  # everyone's sessions gone
+        db.query(Session).update({"expires_at": utcnow() - timedelta(seconds=1)})
         db.commit()
-    purge_stale_sessions_and_guests()
+    assert purge_expired_sessions() == 1
     with SessionLocal() as db:
-        users = db.query(User).all()
-        assert [u.email for u in users] == ["keep@example.com"]
+        assert db.query(Session).count() == 0
+        assert [u.email for u in db.query(User).all()] == ["hero@example.com"]

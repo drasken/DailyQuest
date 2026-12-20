@@ -23,9 +23,6 @@ from app.timeutil import utcnow
 router = APIRouter()
 log = logging.getLogger("dailyquest.account")
 
-# What a Guest (no password) types to confirm deletion.
-GUEST_DELETE_CONFIRMATION = "DELETE"
-
 
 def _iso(value):
     return value.isoformat() if value is not None else None
@@ -50,7 +47,7 @@ def export_data(db: DBSession, user: User) -> dict:
         "app": "DailyQuestRPG",
         "app_version": __version__,
         "exported_at": _iso(utcnow()) + "Z",
-        "account": {"email": user.email, "registered": user.is_registered},
+        "account": {"email": user.email},
         "character": None
         if character is None
         else {
@@ -111,32 +108,28 @@ def export(user: User = Depends(get_current_user), db: DBSession = Depends(get_d
 def delete_account(
     request: Request,
     password: str = Form("", max_length=255),
-    confirmation: str = Form("", max_length=50),
     user: User = Depends(get_current_user),
     db: DBSession = Depends(get_db),
 ):
-    """Registered accounts confirm with their password; Guests (no password)
-    type DELETE. Everything the user owns goes with them (ON DELETE CASCADE)."""
+    """Confirmed with the account's password. Everything the user owns goes
+    with them (ON DELETE CASCADE)."""
 
     def refuse(status_code: int, error: str):
         return templates.TemplateResponse(
             request, "settings.html", {"user": user, "delete_error": error}, status_code=status_code
         )
 
-    if user.is_registered:
-        if not security.password_change_failures.try_acquire(user.id):
-            log.warning("delete account rate-limited user=%s", user.id)
-            return refuse(429, "Too many failed attempts. Wait 15 minutes and try again.")
-        try:
-            password_ok = security.verify_password(password, user.password_hash)
-        except security.PasswordCheckBusy:  # not an attempt: give the slot back
-            security.password_change_failures.release(user.id)
-            raise
-        if not password_ok:
-            log.warning("delete account: wrong password user=%s", user.id)
-            return refuse(400, "Password is incorrect. Your account was not deleted.")
-    elif confirmation.strip() != GUEST_DELETE_CONFIRMATION:
-        return refuse(400, f"Type {GUEST_DELETE_CONFIRMATION} to confirm. Your account was not deleted.")
+    if not security.password_change_failures.try_acquire(user.id):
+        log.warning("delete account rate-limited user=%s", user.id)
+        return refuse(429, "Too many failed attempts. Wait 15 minutes and try again.")
+    try:
+        password_ok = security.verify_password(password, user.password_hash)
+    except security.PasswordCheckBusy:  # not an attempt: give the slot back
+        security.password_change_failures.release(user.id)
+        raise
+    if not password_ok:
+        log.warning("delete account: wrong password user=%s", user.id)
+        return refuse(400, "Password is incorrect. Your account was not deleted.")
 
     user_id = user.id
     db.delete(user)

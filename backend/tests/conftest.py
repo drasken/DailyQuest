@@ -1,5 +1,6 @@
 """Shared fixtures. DATABASE_URL must be set before anything imports app.db."""
 
+import itertools
 import logging
 import os
 import re
@@ -8,6 +9,14 @@ from datetime import date, timedelta
 
 _DB_DIR = tempfile.mkdtemp(prefix="dq-tests-")
 os.environ["DATABASE_URL"] = f"sqlite:///{_DB_DIR}/test.db"
+
+# Tests only: cheap password hashes (bcrypt cost 4 instead of 12), so the many
+# accounts the tests create don't take seconds each. Must run before the app
+# is imported (security.py hashes a dummy password at import).
+import bcrypt  # noqa: E402
+
+_real_gensalt = bcrypt.gensalt
+bcrypt.gensalt = lambda rounds=4, prefix=b"2b": _real_gensalt(4, prefix)
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -69,27 +78,42 @@ def client():
         yield c
 
 
+PASSWORD = "correct horse"
+_emails = itertools.count(1)
+
+
+def sign_up(client, email=None, password=PASSWORD):
+    """Create an account through the real sign-up form, with a fresh invite
+    code; the client ends up signed in. Returns (email, password). Gives the
+    per-IP sign-up slot back: test setup isn't what that limit is about."""
+    from app.db import SessionLocal
+    from app.models.invite import Invite
+
+    email = email or f"player{next(_emails)}@example.com"
+    code = security.new_invite_code()
+    with SessionLocal() as db:
+        db.add(Invite(code_hash=security.hash_invite_code(code), note="test"))
+        db.commit()
+    form = {"email": email, "password": password, "confirm_password": password, "invite_code": code}
+    r = client.post("/signup", data=form, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    security.signups_by_ip.clear()
+    return email, password
+
+
 @pytest.fixture
-def guest(client):
-    """A client already signed in as a fresh Guest."""
-    r = client.post("/welcome/guest", follow_redirects=False)
-    assert r.status_code == 303
+def player(client):
+    """A client signed in to a fresh account: hero@example.com / PASSWORD."""
+    sign_up(client, "hero@example.com")
     return client
 
 
-def make_guest(**kwargs) -> TestClient:
+def make_player(email=None, **kwargs) -> TestClient:
+    """Another signed-in client (entered; usable as a context manager)."""
     c = make_client(**kwargs)
     c.__enter__()
-    c.post("/welcome/guest", follow_redirects=False)
+    sign_up(c, email)
     return c
-
-
-def register(client, email="hero@example.com", password="correct horse"):
-    r = client.post(
-        "/settings/add-credentials", data={"email": email, "password": password, "confirm_password": password}
-    )
-    assert r.status_code == 200, r.text
-    return email, password
 
 
 def start_quest(client, **overrides):

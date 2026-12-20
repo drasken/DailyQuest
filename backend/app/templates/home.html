@@ -3,24 +3,12 @@
 {% block home_link %}{% endblock %}
 {% block content %}
 <h1>DailyQuestRPG</h1>
-{% if user.is_registered %}
 <div class="account-line muted">
   <span>Logged in as {{ user.email }}.</span>
   <form method="post" action="/logout">
     <button type="submit" class="btn-small">Log Out</button>
   </form>
 </div>
-{% else %}
-<div class="notice">
-  <p class="notice-title">You're playing as a Guest</p>
-  <p>Your progress is saved only in this browser, and deleted after {{ guest_retention_days }} days without a visit.</p>
-  <p>To keep it safe, or to play from your home screen or another device, add an email and password first.</p>
-  <p class="notice-actions">
-    <a class="btn btn-small" href="/settings">Add login credentials</a>
-    <a href="/login">I already have an account</a>
-  </p>
-</div>
-{% endif %}
 <ul class="btn-list">
   {% if has_active_quest %}
   <li><a class="btn btn-primary btn-block" href="/quest">Continue Main Quest</a></li>

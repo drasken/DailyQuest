@@ -26,7 +26,7 @@ from app.models.invite import Invite
 from app.models.session import Session
 from app.models.user import User
 from app.security import hash_invite_code, hash_password, is_plausible_email, new_invite_code, normalize_email
-from app.session_middleware import GUEST_RETENTION_DAYS, purge_stale_sessions_and_guests
+from app.session_middleware import purge_expired_sessions
 from app.timeutil import utcnow
 
 
@@ -39,11 +39,10 @@ def _db_path() -> Path:
 def list_users() -> int:
     with SessionLocal() as db:
         total = db.scalar(select(func.count(User.id)))
-        registered = db.scalars(select(User).where(User.password_hash.is_not(None)).order_by(User.email)).all()
-        guests = total - len(registered)
+        users = db.scalars(select(User).order_by(User.email)).all()
         with_character = db.scalar(select(func.count(Character.id)))
-    print(f"{total} users: {len(registered)} registered, {guests} guests; {with_character} have a hero.")
-    for user in registered:
+    print(f"{total} users; {with_character} have a hero.")
+    for user in users:
         print(f"  {user.email}")
     return 0
 
@@ -54,7 +53,7 @@ def reset_password(email: str) -> int:
     with SessionLocal() as db:
         user = db.scalars(select(User).where(User.email == normalize_email(email))).first()
         if user is None:
-            print(f"No registered user with email {email!r}.", file=sys.stderr)
+            print(f"No account with email {email!r}.", file=sys.stderr)
             return 1
         password = secrets.token_urlsafe(12)
         user.password_hash = hash_password(password)
@@ -75,7 +74,7 @@ def change_email(old: str, new: str) -> int:
     with SessionLocal() as db:
         user = db.scalars(select(User).where(User.email == old)).first()
         if user is None:
-            print(f"No registered user with email {old!r}.", file=sys.stderr)
+            print(f"No account with email {old!r}.", file=sys.stderr)
             return 1
         if db.scalars(select(User).where(User.email == new)).first() is not None:
             print(f"{new!r} is already used by another account.", file=sys.stderr)
@@ -190,10 +189,9 @@ def restore(source: str) -> int:
 
 
 def purge() -> int:
-    """Delete expired sessions and the Guests nobody can reach any more
-    (inactive for GUEST_RETENTION_DAYS). Same as at startup; run nightly."""
-    sessions, guests = purge_stale_sessions_and_guests()
-    print(f"Purged {sessions} expired sessions and {guests} guests inactive for {GUEST_RETENTION_DAYS}+ days.")
+    """Delete expired sessions. Same as at startup; run nightly."""
+    sessions = purge_expired_sessions()
+    print(f"Purged {sessions} expired sessions.")
     return 0
 
 
@@ -217,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("destination")
     p = sub.add_parser("restore", help="replace the database with a backup (app stopped!)")
     p.add_argument("source")
-    sub.add_parser("purge", help="delete expired sessions and inactive guests (also runs at startup)")
+    sub.add_parser("purge", help="delete expired sessions (also runs at startup)")
     args = parser.parse_args(argv)
 
     if args.command == "invite":

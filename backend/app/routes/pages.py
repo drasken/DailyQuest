@@ -22,7 +22,7 @@ def settings_page(request: Request, user: User = Depends(get_current_user)):
 
 
 # Public pages (listed in session_middleware.PUBLIC_PATHS): readable before
-# choosing Guest or Log In.
+# logging in.
 @router.get("/about")
 def about_page(request: Request):
     return templates.TemplateResponse(request, "about.html", {})

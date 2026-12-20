@@ -82,7 +82,7 @@ def test_rate_limiter_memory_is_bounded(monkeypatch):
 # --- Database under load (PERF1) and in error messages (SEC1) ---------------
 
 
-def test_burst_of_requests_does_not_freeze_the_app(guest):
+def test_burst_of_requests_does_not_freeze_the_app(player):
     """100 signed-in page loads at once. With the old shared pool of 15
     connections, requests held a connection while waiting for one of the 40
     worker threads, threads waited for a connection, and everything stalled
@@ -94,7 +94,7 @@ def test_burst_of_requests_does_not_freeze_the_app(guest):
 
     from app.main import app
 
-    cookies = dict(guest.cookies)
+    cookies = dict(player.cookies)
 
     async def burst():
         transport = httpx.ASGITransport(app=app)

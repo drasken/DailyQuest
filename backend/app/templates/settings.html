@@ -14,9 +14,9 @@
 {% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
-{% if user.is_registered %}
 <h2>Account</h2>
 <p class="muted">Logged in as {{ user.email }}.</p>
+<p class="muted">On iPhone, the app on your home screen doesn't share Safari's login: log in there too, with the same email and password.</p>
 
 <h3>Change password</h3>
 <form method="post" action="/settings/change-password" class="account-form">
@@ -41,26 +41,6 @@
 <form method="post" action="/logout">
   <button type="submit">Log Out</button>
 </form>
-{% else %}
-<h2>Add login credentials</h2>
-<p class="muted">Add an email and password to keep your progress and reach it from another device or from the app on your home screen.</p>
-<p class="muted">On iPhone, the home-screen app doesn't share Safari's login: log in there with these credentials.</p>
-<form method="post" action="/settings/add-credentials">
-  <div class="field">
-    <label for="cred-email">Email</label>
-    <input id="cred-email" name="email" type="email" maxlength="255" autocomplete="username" required />
-  </div>
-  <div class="field">
-    <label for="cred-password">Password</label>
-    <input id="cred-password" name="password" type="password" minlength="8" maxlength="72" autocomplete="new-password" required />
-  </div>
-  <div class="field">
-    <label for="cred-confirm">Confirm password</label>
-    <input id="cred-confirm" name="confirm_password" type="password" minlength="8" maxlength="72" autocomplete="new-password" required />
-  </div>
-  <button type="submit" class="btn-primary">Add credentials</button>
-</form>
-{% endif %}
 
 <section class="danger-zone">
   <h2>Your data</h2>
@@ -70,17 +50,10 @@
   <p class="muted">Deletes your hero, every adventure and your login, immediately and permanently.</p>
   {% if delete_error %}<p class="error">{{ delete_error }}</p>{% endif %}
   <form method="post" action="/settings/delete-account" class="account-form">
-    {% if user.is_registered %}
     <div class="field">
       <label for="delete-password">Your password</label>
       <input id="delete-password" name="password" type="password" maxlength="72" autocomplete="current-password" required />
     </div>
-    {% else %}
-    <div class="field">
-      <label for="delete-confirmation">Type DELETE to confirm</label>
-      <input id="delete-confirmation" name="confirmation" type="text" maxlength="50" autocomplete="off" required />
-    </div>
-    {% endif %}
     <button type="submit" class="btn-danger">Delete my account</button>
   </form>
 </section>

@@ -6,7 +6,7 @@ import re
 import sqlite3
 
 import pytest
-from conftest import make_client, play_day, register, start_quest
+from conftest import PASSWORD, make_client, make_player, play_day, start_quest
 
 from app import __version__, admin
 from app.db import SessionLocal
@@ -48,16 +48,15 @@ def test_alpha_banner_with_contact(client, monkeypatch):
 # --- Export ------------------------------------------------------------------
 
 
-def test_export_contains_the_whole_game(guest, clock):
-    register(guest, email="hero@example.com")
-    start_quest(guest, objective="Climb the tower")
-    play_day(guest, clock, completed=9)
-    r = guest.get("/settings/export")
+def test_export_contains_the_whole_game(player, clock):
+    start_quest(player, objective="Climb the tower")
+    play_day(player, clock, completed=9)
+    r = player.get("/settings/export")
     assert r.status_code == 200
     assert r.headers["content-disposition"].startswith('attachment; filename="dailyquest-export-')
     data = json.loads(r.text)
     assert data["app_version"] == __version__
-    assert data["account"] == {"email": "hero@example.com", "registered": True}
+    assert data["account"] == {"email": "hero@example.com"}
     assert data["character"]["name"] == "Dunyar"
     quest = data["main_quests"][0]
     assert quest["objective"] == "Climb the tower"
@@ -66,8 +65,8 @@ def test_export_contains_the_whole_game(guest, clock):
     assert "password" not in r.text and "token" not in r.text
 
 
-def test_export_for_new_guest_is_empty(guest):
-    data = guest.get("/settings/export").json()
+def test_export_for_new_player_is_empty(player):
+    data = player.get("/settings/export").json()
     assert data["character"] is None and data["main_quests"] == []
 
 
@@ -83,55 +82,44 @@ def _user_count():
         return db.query(User).count()
 
 
-def test_guest_deletes_account_with_typed_confirmation(guest, clock):
-    start_quest(guest)
-    assert guest.post("/settings/delete-account", data={"confirmation": "nope"}).status_code == 400
-    assert _user_count() == 1
-    r = guest.post("/settings/delete-account", data={"confirmation": "DELETE"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/welcome"
-    assert _user_count() == 0
-    assert guest.get("/", follow_redirects=False).headers["location"] == "/welcome"
-
-
-def test_registered_delete_needs_password(guest, clock):
-    email, password = register(guest)
-    start_quest(guest)
-    play_day(guest, clock)
-    r = guest.post("/settings/delete-account", data={"password": "wrong password"})
+def test_delete_needs_password(player, clock):
+    email, password = "hero@example.com", PASSWORD
+    start_quest(player)
+    play_day(player, clock)
+    r = player.post("/settings/delete-account", data={"password": "wrong password"})
     assert r.status_code == 400 and "not deleted" in r.text
     assert _user_count() == 1
-    r = guest.post("/settings/delete-account", data={"password": password}, follow_redirects=False)
-    assert r.status_code == 303
+    r = player.post("/settings/delete-account", data={"password": password}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/welcome"
     assert _user_count() == 0
+    assert player.get("/", follow_redirects=False).headers["location"] == "/welcome"
     with make_client() as other:  # the login is gone too
         assert other.post("/login", data={"email": email, "password": password}).status_code == 401
 
 
-def test_delete_password_attempts_are_rate_limited(guest):
-    register(guest)
+def test_delete_password_attempts_are_rate_limited(player):
     for _ in range(5):
-        guest.post("/settings/delete-account", data={"password": "wrong password"})
-    assert guest.post("/settings/delete-account", data={"password": "wrong password"}).status_code == 429
+        player.post("/settings/delete-account", data={"password": "wrong password"})
+    assert player.post("/settings/delete-account", data={"password": "wrong password"}).status_code == 429
 
 
-def test_delete_only_removes_own_data(guest, clock):
-    start_quest(guest)
-    with make_client() as other:
-        other.post("/welcome/guest")
+def test_delete_only_removes_own_data(player, clock):
+    start_quest(player)
+    with make_player() as other:
         start_quest(other)
-        other.post("/settings/delete-account", data={"confirmation": "DELETE"})
+        other.post("/settings/delete-account", data={"password": PASSWORD})
     assert _user_count() == 1
-    assert "Dunyar" in guest.get("/quest").text
+    assert "Dunyar" in player.get("/quest").text
 
 
 # --- Admin CLI ---------------------------------------------------------------
 
 
-def test_admin_reset_password(guest, capsys):
-    email, old_password = register(guest)
+def test_admin_reset_password(player, capsys):
+    email, old_password = "hero@example.com", PASSWORD
     assert admin.main(["reset-password", email.upper()]) == 0
     new_password = re.search(r"New password for .*: (\S+)", capsys.readouterr().out).group(1)
-    assert guest.get("/", follow_redirects=False).status_code == 303  # sessions ended
+    assert player.get("/", follow_redirects=False).status_code == 303  # sessions ended
     with make_client() as c:
         assert c.post("/login", data={"email": email, "password": old_password}).status_code == 401
         assert (
@@ -143,17 +131,16 @@ def test_admin_reset_password_unknown_email(capsys):
     assert admin.main(["reset-password", "nobody@example.com"]) == 1
 
 
-def test_admin_list_users(guest, capsys):
-    register(guest, email="listed@example.com")
-    with make_client() as c:
-        c.post("/welcome/guest")
+def test_admin_list_users(player, capsys):
+    with make_player("listed@example.com"):
+        pass
     admin.main(["list-users"])
     out = capsys.readouterr().out
-    assert "2 users: 1 registered, 1 guests" in out and "listed@example.com" in out
+    assert "2 users; 0 have a hero." in out and "hero@example.com" in out and "listed@example.com" in out
 
 
-def test_admin_backup_and_restore(guest, clock, tmp_path):
-    start_quest(guest, objective="Before backup")
+def test_admin_backup_and_restore(player, clock, tmp_path):
+    start_quest(player, objective="Before backup")
     backup_file = tmp_path / "b.db"
     assert admin.main(["backup", str(backup_file)]) == 0
     with sqlite3.connect(backup_file) as conn:
@@ -162,7 +149,7 @@ def test_admin_backup_and_restore(guest, clock, tmp_path):
     with pytest.raises(SystemExit):  # never overwrites an existing backup
         admin.main(["backup", str(backup_file)])
 
-    guest.post("/settings/delete-account", data={"confirmation": "DELETE"})
+    player.post("/settings/delete-account", data={"password": PASSWORD})
     assert _user_count() == 0
     assert admin.main(["restore", str(backup_file)]) == 0
     assert _user_count() == 1

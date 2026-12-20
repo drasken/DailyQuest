@@ -3,7 +3,7 @@ limit, user cap, password-change limiter and security logging."""
 
 import logging
 
-from conftest import make_client, make_guest, play_day, quest_ids, register, start_quest
+from conftest import PASSWORD, make_client, make_player, play_day, quest_ids, sign_up, start_quest
 from fastapi import HTTPException
 
 from app import security
@@ -16,26 +16,26 @@ HX = {"HX-Request": "true"}
 # --- Error pages -------------------------------------------------------------
 
 
-def test_unknown_page_renders_html_not_json(guest):
-    r = guest.get("/no-such-page")
+def test_unknown_page_renders_html_not_json(player):
+    r = player.get("/no-such-page")
     assert r.status_code == 404
     assert r.headers["content-type"].startswith("text/html")
     assert "Not found" in r.text and '"detail"' not in r.text
     assert "content-security-policy" in r.headers
 
 
-def test_htmx_errors_are_short_text(guest, clock):
-    start_quest(guest)
-    dq_id, _ = quest_ids(guest)
-    play_day(guest, clock)
-    r = guest.post(f"/daily-quests/{dq_id}/close", headers=HX)
+def test_htmx_errors_are_short_text(player, clock):
+    start_quest(player)
+    dq_id, _ = quest_ids(player)
+    play_day(player, clock)
+    r = player.post(f"/daily-quests/{dq_id}/close", headers=HX)
     assert r.status_code == 409
     assert r.headers["content-type"].startswith("text/plain")
     assert r.text == "Daily Quest is already closed"
 
 
-def test_validation_error_does_not_echo_input(guest):
-    r = guest.post(
+def test_validation_error_does_not_echo_input(player):
+    r = player.post(
         "/quest/new", data={"character_name": "x" * 500, "objective": "o", "major_award": "a", "minor_award": "b"}
     )
     assert r.status_code == 422
@@ -48,9 +48,9 @@ def _redirect():
     raise HTTPException(status_code=303, headers={"Location": "/welcome"})
 
 
-def test_redirect_exceptions_still_redirect(guest):
+def test_redirect_exceptions_still_redirect(player):
     # get_current_user raises a 303 HTTPException; the handler must keep it a redirect.
-    r = guest.get("/__test_redirect", follow_redirects=False)
+    r = player.get("/__test_redirect", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/welcome"
 
 
@@ -61,7 +61,7 @@ def _boom():
 
 def test_unhandled_error_is_html_with_security_headers():
     with make_client(raise_server_exceptions=False) as c:
-        c.post("/welcome/guest", follow_redirects=False)
+        sign_up(c)
         r = c.get("/__test_boom")
     assert r.status_code == 500
     assert "boom" not in r.text and "Traceback" not in r.text
@@ -72,10 +72,10 @@ def test_unhandled_error_is_html_with_security_headers():
 # --- Request size limit ------------------------------------------------------
 
 
-def test_large_declared_body_refused(guest, clock):
-    start_quest(guest)
-    dq_id, _ = quest_ids(guest)
-    r = guest.patch(
+def test_large_declared_body_refused(player, clock):
+    start_quest(player)
+    dq_id, _ = quest_ids(player)
+    r = player.patch(
         f"/daily-quests/{dq_id}",
         content=b"mission_text=" + b"a" * MAX_BODY_BYTES,
         headers={"Content-Type": "application/x-www-form-urlencoded"},
@@ -84,52 +84,60 @@ def test_large_declared_body_refused(guest, clock):
     assert "content-security-policy" in r.headers
 
 
-def test_large_streamed_body_refused(guest, clock):
-    start_quest(guest)
-    dq_id, _ = quest_ids(guest)
+def test_large_streamed_body_refused(player, clock):
+    start_quest(player)
+    dq_id, _ = quest_ids(player)
 
     def chunks():  # no Content-Length: sent chunked
         yield b"mission_text="
         for _ in range(10):
             yield b"a" * (MAX_BODY_BYTES // 4)
 
-    r = guest.patch(
+    r = player.patch(
         f"/daily-quests/{dq_id}", content=chunks(), headers={"Content-Type": "application/x-www-form-urlencoded"}
     )
     assert r.status_code == 413
-    assert "aaaa" not in guest.get("/quest").text
+    assert "aaaa" not in player.get("/quest").text
 
 
-def test_normal_body_still_accepted(guest, clock):
-    start_quest(guest, objective="o" * 1000, character_description="d" * 1000)
-    dq_id, _ = quest_ids(guest)
-    assert guest.patch(f"/daily-quests/{dq_id}", data={"mission_text": "m" * 2000}).status_code == 204
+def test_normal_body_still_accepted(player, clock):
+    start_quest(player, objective="o" * 1000, character_description="d" * 1000)
+    dq_id, _ = quest_ids(player)
+    assert player.patch(f"/daily-quests/{dq_id}", data={"mission_text": "m" * 2000}).status_code == 204
 
 
 # --- User cap ----------------------------------------------------------------
 
 
-def test_user_cap_blocks_new_guests(monkeypatch, guest):
+def test_user_cap_blocks_new_accounts(monkeypatch, player):
     monkeypatch.setattr(security, "MAX_USERS", 1)
     with make_client() as c:
-        r = c.post("/welcome/guest", follow_redirects=False)
+        code = security.new_invite_code()
+        from app.db import SessionLocal
+        from app.models.invite import Invite
+
+        with SessionLocal() as db:
+            db.add(Invite(code_hash=security.hash_invite_code(code)))
+            db.commit()
+        form = {"email": "late@example.com", "password": PASSWORD, "confirm_password": PASSWORD}
+        r = c.post("/signup", data={**form, "invite_code": code}, follow_redirects=False)
     assert r.status_code == 503
     assert "No new players" in r.text
-    assert guest.get("/", follow_redirects=False).status_code == 200  # existing user unaffected
+    assert player.get("/", follow_redirects=False).status_code == 200  # existing user unaffected
 
 
 # --- Password change limiter -------------------------------------------------
 
 
-def test_password_change_limiter_is_separate_from_login(guest):
-    email, password = register(guest)
+def test_password_change_limiter_is_separate_from_login(player):
+    email, password = "hero@example.com", PASSWORD
     for _ in range(5):
-        r = guest.post(
+        r = player.post(
             "/settings/change-password",
             data={"current_password": "wrong pass", "new_password": "newpass123", "confirm_password": "newpass123"},
         )
         assert r.status_code == 400
-    r = guest.post(
+    r = player.post(
         "/settings/change-password",
         data={"current_password": password, "new_password": "newpass123", "confirm_password": "newpass123"},
     )
@@ -145,17 +153,17 @@ def test_password_change_limiter_is_separate_from_login(guest):
 
 
 def test_failed_login_logged_without_full_email_or_password(seclog):
-    c = make_guest()
+    c = make_player()
     c.post("/login", data={"email": "victim@example.com", "password": "secret-guess"})
     text = seclog.text
     assert "login failed" in text and "v***@example.com" in text
     assert "victim@" not in text and "secret-guess" not in text
 
 
-def test_guest_creation_and_cross_site_logged(seclog):
-    c = make_guest()
+def test_account_creation_and_cross_site_logged(seclog):
+    c = make_player()
     c.post("/logout", headers={"Sec-Fetch-Site": "cross-site"})
-    assert "guest created" in seclog.text and "cross-site POST /logout refused" in seclog.text
+    assert "account created" in seclog.text and "cross-site POST /logout refused" in seclog.text
 
 
 def test_forged_log_lines_are_escaped(seclog):
@@ -216,28 +224,37 @@ def test_rate_limit_key_groups_ipv6_by_64():
     assert security.rate_limit_key("testclient") == "testclient"
 
 
-def test_guest_limit_cannot_be_dodged_by_forging_cf_connecting_ip(client):
+def _wrong_code(client, headers=None):
+    form = {
+        "email": "x@example.com",
+        "password": PASSWORD,
+        "confirm_password": PASSWORD,
+        "invite_code": "AAAA-BBBB-CCCC",
+    }
+    return client.post("/signup", data=form, headers=headers or {}).status_code
+
+
+def test_ip_limit_cannot_be_dodged_by_forging_cf_connecting_ip(client):
     codes = []
     for i in range(11):
         with make_client() as c:
-            headers = {"CF-Connecting-IP": f"198.51.100.{i}"}
-            codes.append(c.post("/welcome/guest", headers=headers, follow_redirects=False).status_code)
-    assert codes[:10] == [303] * 10 and codes[10] == 429
+            codes.append(_wrong_code(c, {"CF-Connecting-IP": f"198.51.100.{i}"}))
+    assert codes[:10] == [400] * 10 and codes[10] == 429
 
 
-def test_guest_limit_counts_an_ipv6_64_as_one_visitor(client):
+def test_ip_limit_counts_an_ipv6_64_as_one_visitor(client):
     codes = []
     for i in range(11):
         with make_client(client=(f"2001:db8:1:2::{i + 1:x}", 1234)) as c:
-            codes.append(c.post("/welcome/guest", follow_redirects=False).status_code)
-    assert codes[:10] == [303] * 10 and codes[10] == 429
+            codes.append(_wrong_code(c))
+    assert codes[:10] == [400] * 10 and codes[10] == 429
     with make_client(client=("2001:db8:1:3::1", 1234)) as c:  # another connection
-        assert c.post("/welcome/guest", follow_redirects=False).status_code == 303
+        assert _wrong_code(c) == 400
 
 
 def test_logs_keep_the_full_ipv6_address(client, seclog):
     with make_client(client=("2001:db8:1:2::abcd", 1234)) as c:
-        c.post("/welcome/guest", follow_redirects=False)
+        _wrong_code(c)
     assert "ip=2001:db8:1:2::abcd" in seclog.text
 
 
@@ -295,9 +312,8 @@ def _always_busy(*args, **kwargs):
     raise security.PasswordCheckBusy
 
 
-def test_busy_login_is_503_and_not_a_failed_attempt(guest, monkeypatch, seclog):
-    client = guest
-    register(client)
+def test_busy_login_is_503_and_not_a_failed_attempt(player, monkeypatch, seclog):
+    client = player
     client.post("/logout")
     with monkeypatch.context() as m:
         m.setattr(security, "verify_password", _always_busy)
@@ -310,9 +326,8 @@ def test_busy_login_is_503_and_not_a_failed_attempt(guest, monkeypatch, seclog):
     assert r.status_code == 303
 
 
-def test_busy_password_change_is_not_a_failed_attempt(guest, monkeypatch):
-    client = guest
-    register(client)
+def test_busy_password_change_is_not_a_failed_attempt(player, monkeypatch):
+    client = player
     form = {"current_password": "correct horse", "new_password": "new horse 123", "confirm_password": "new horse 123"}
     with monkeypatch.context() as m:
         m.setattr(security, "verify_password", _always_busy)

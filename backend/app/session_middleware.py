@@ -7,7 +7,6 @@ return plain data — every route here returns a TemplateResponse/Redirect.
 """
 
 import logging
-import os
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -30,33 +29,23 @@ SESSION_COOKIE_NAME = "dq_session"
 # or overwrite it ("cookie tossing"). Plain-HTTP LAN runs can't use it.
 SECURE_SESSION_COOKIE_NAME = "__Host-" + SESSION_COOKIE_NAME
 
-# A Guest has no password to log back in with, so its session is the only
-# key to its data. It is renewed while in use and expires after this many
-# days without a visit; the Guest is then deleted (purge_stale_sessions_and_guests),
-# since nobody can reach its data any more. This is the retention period the
-# privacy page states. A registered account can re-login at any time and is
-# never purged.
-GUEST_RETENTION_DAYS = int(os.environ.get("DQ_GUEST_RETENTION_DAYS", "30"))
-ANONYMOUS_SESSION_TTL = timedelta(days=GUEST_RETENTION_DAYS)
-REGISTERED_SESSION_TTL = timedelta(days=30)
+# A session ends after this long without a visit (it's renewed while in use);
+# logging in again starts a new one. Accounts themselves are never purged.
+SESSION_TTL = timedelta(days=30)
 # Renew expiry at most once per day per session (avoids a DB write per request).
 REFRESH_INTERVAL = timedelta(days=1)
 
 # Reachable without a session. Keep in sync with routes/auth.py.
-PUBLIC_PATHS = {"/welcome", "/welcome/guest", "/login", "/signup", "/health", "/about", "/rules", "/privacy"}
+PUBLIC_PATHS = {"/welcome", "/login", "/signup", "/health", "/about", "/rules", "/privacy"}
 # Bypass session handling completely (no DB lookup at all).
 SKIP_PREFIXES = ("/static/",)
-
-
-def session_ttl(user: User) -> timedelta:
-    return REGISTERED_SESSION_TTL if user.is_registered else ANONYMOUS_SESSION_TTL
 
 
 def create_session(db, user: User) -> str:
     """Persist a new session for `user`; returns the raw token for the cookie
     (only its hash is stored). Commits."""
     token = new_session_token()
-    db.add(Session(token_hash=hash_session_token(token), user_id=user.id, expires_at=utcnow() + session_ttl(user)))
+    db.add(Session(token_hash=hash_session_token(token), user_id=user.id, expires_at=utcnow() + SESSION_TTL))
     db.commit()
     return token
 
@@ -112,10 +101,10 @@ def _resolve(token: str) -> _Resolved | None:
             db.delete(session)
             db.commit()
             return None
-        ttl = session_ttl(session.user)
+        ttl = SESSION_TTL
         renewed = None
         # Renew when due; also shorten a session that outlives the current TTL
-        # (sessions created before a TTL was lowered, e.g. the old 365-day Guests).
+        # (sessions created before the TTL was lowered).
         if session.expires_at < now + ttl - REFRESH_INTERVAL or session.expires_at > now + ttl:
             session.expires_at = now + ttl
             db.commit()
@@ -191,17 +180,12 @@ def _cookie_header(request: Request, token: str, ttl: timedelta) -> str:
     return scratch.headers["set-cookie"]
 
 
-def purge_stale_sessions_and_guests() -> tuple[int, int]:
-    """Housekeeping: drop expired sessions, then Guest users left with no
-    session at all — nobody can ever reach their data again (no password to
-    log in with). Registered users are never purged. Runs at startup and
-    nightly (`python -m app.admin purge`, from deploy/backup.sh). Returns
-    (expired sessions, deleted guests)."""
+def purge_expired_sessions() -> int:
+    """Housekeeping: delete expired sessions. Accounts are never purged. Runs
+    at startup and nightly (`python -m app.admin purge`, from deploy/backup.sh).
+    Returns how many sessions were deleted."""
     with SessionLocal() as db:
         expired = db.query(Session).filter(Session.expires_at <= utcnow()).delete()
-        orphan_guests = db.query(User).filter(User.password_hash.is_(None), ~User.sessions.any()).all()
-        for user in orphan_guests:
-            db.delete(user)  # cascades to characters, quests, days, tasks
         db.commit()
-        log.info("purge: %d expired sessions, %d orphan guests", expired, len(orphan_guests))
-        return expired, len(orphan_guests)
+        log.info("purge: %d expired sessions", expired)
+        return expired

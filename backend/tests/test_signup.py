@@ -64,7 +64,7 @@ def test_a_good_code_creates_a_signed_in_account_and_is_spent(client, seclog):
     assert client.get("/", follow_redirects=False).status_code == 200  # signed in
     with SessionLocal() as db:
         user = db.query(User).filter_by(email="marco@example.com").one()
-        assert user.is_registered
+        assert user.password_hash and user.password_hash != PASSWORD
     assert invite_state(number) == ("used", user.id)
     assert f"account created user={user.id} invite={number}" in seclog.text
     with make_client() as other:  # and the password works elsewhere

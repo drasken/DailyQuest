@@ -7,7 +7,6 @@ from pathlib import Path
 from fastapi.templating import Jinja2Templates
 
 from app import __version__, security
-from app.session_middleware import GUEST_RETENTION_DAYS
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
@@ -51,7 +50,6 @@ templates.env.filters["weekday"] = weekday
 # Available in every template.
 templates.env.globals["static_url"] = static_url
 templates.env.globals["app_version"] = __version__
-templates.env.globals["guest_retention_days"] = GUEST_RETENTION_DAYS
 # A function, so it reads DQ_SIGNUP (security.SIGNUP_MODE) at render time.
 templates.env.globals["signup_open"] = lambda: security.SIGNUP_MODE != "closed"
 # Where testers send feedback and privacy requests (an email address). Unset →

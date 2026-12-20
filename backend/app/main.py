@@ -10,7 +10,7 @@ from app.logging_config import configure_logging
 from app.migrate import upgrade_to_head
 from app.routes import account, auth, daily_quest, log, main_quest, pages
 from app.security_middleware import SecurityMiddleware
-from app.session_middleware import SessionMiddleware, purge_stale_sessions_and_guests
+from app.session_middleware import SessionMiddleware, purge_expired_sessions
 
 configure_logging()
 
@@ -18,7 +18,7 @@ configure_logging()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     upgrade_to_head()
-    purge_stale_sessions_and_guests()
+    purge_expired_sessions()
     yield
 
 

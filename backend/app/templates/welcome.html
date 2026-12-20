@@ -9,18 +9,9 @@
   <p class="muted">Turn your day into a quest: ten tasks, one scene, a 28-day adventure.</p>
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
   <ul class="btn-list">
-    <li>
-      <form method="post" action="/welcome/guest">
-        <button type="submit" class="btn-primary btn-block">Continue as Guest</button>
-      </form>
-    </li>
-    <li><a class="btn btn-block" href="/login">Log In</a></li>
+    <li><a class="btn btn-primary btn-block" href="/login">Log In</a></li>
     {% if signup_open() %}<li><a class="btn btn-block" href="/signup">Create account</a></li>{% endif %}
   </ul>
-  <p class="muted">
-    Playing as a Guest keeps your progress in this browser only.
-    Want the app on your home screen or another device? Add login credentials
-    in Settings first.
-  </p>
+  {% if signup_open() %}<p class="muted">New here? You need a personal invite code to create an account.</p>{% endif %}
 </section>
 {% endblock %}

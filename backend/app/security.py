@@ -228,13 +228,6 @@ login_failures_by_email = RateLimiter(max_events=5, window_seconds=15 * 60)
 login_failures_by_ip = RateLimiter(max_events=20, window_seconds=15 * 60)
 # Wrong current password on the change-password form, per user.
 password_change_failures = RateLimiter(max_events=5, window_seconds=15 * 60)
-# Guest account creation per client IP (each one is a new DB user).
-guest_creations_by_ip = RateLimiter(max_events=10, window_seconds=60 * 60)
-# "Add credentials" attempts that reach the email-in-use check, per user and
-# per IP: that check tells whether an email is registered, so probing it
-# must be slow.
-credential_checks_by_user = RateLimiter(max_events=5, window_seconds=60 * 60)
-credential_checks_by_ip = RateLimiter(max_events=20, window_seconds=60 * 60)
 
 # Sign-up, per client IP: wrong invite codes (a slot is taken before the
 # lookup and given back when the code is good), and accounts created.
@@ -245,9 +238,6 @@ ALL_LIMITERS = (
     login_failures_by_email,
     login_failures_by_ip,
     password_change_failures,
-    guest_creations_by_ip,
-    credential_checks_by_user,
-    credential_checks_by_ip,
     invite_failures_by_ip,
     signups_by_ip,
 )
@@ -266,9 +256,9 @@ def acquire_all(*pairs: tuple[RateLimiter, str]) -> bool:
     return True
 
 
-# Hard ceiling on the number of users, checked wherever a user row is created
-# (sign-up, and "Continue as Guest" until Guests are removed): it bounds
-# database growth even if a bot gets past the per-IP limits.
+# Hard ceiling on the number of users, checked at sign-up (the only place a
+# user row is created): it bounds database growth even if a bot gets past the
+# per-IP limits.
 MAX_USERS = int(os.environ.get("DQ_MAX_USERS", "100"))
 
 # Who may create an account (DQ_SIGNUP): "invite" = anyone with a personal
