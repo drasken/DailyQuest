@@ -168,6 +168,32 @@ def test_guest_creation_and_cross_site_logged(seclog):
     assert "guest created" in seclog.text and "cross-site POST /logout refused" in seclog.text
 
 
+def test_forged_log_lines_are_escaped(seclog):
+    """A %0a in the path is decoded to a real line break before it's logged;
+    printed as is, it would start a fake log line (report SEC6)."""
+    c = make_client()
+    c.post("/x%0aINFO: [dailyquest.auth] login ok user=FORGED", headers={"Sec-Fetch-Site": "cross-site"})
+    (record,) = [r for r in seclog.records if "cross-site" in r.getMessage()]
+    printed = logging.getLogger("dailyquest").handlers[0].format(record)
+    assert "\n" not in printed and "/x\\x0aINFO" in printed
+
+
+def test_log_escaping_keeps_tracebacks_and_accents():
+    from app.logging_config import SingleLineFormatter
+
+    fmt = SingleLineFormatter("%(message)s")
+    assert fmt.format(logging.makeLogRecord({"msg": "caf\u00e9 \x1b[31m tab\there\u2028x"})) == (
+        "caf\u00e9 \\x1b[31m tab\\x09here\\u2028x"
+    )
+    try:
+        raise ValueError("boom")
+    except ValueError:
+        import sys
+
+        record = logging.makeLogRecord({"msg": "failed", "exc_info": sys.exc_info()})
+    assert fmt.format(record).startswith("failed\nTraceback")
+
+
 def test_mask_email():
     assert security.mask_email("rudy@example.com") == "r***@example.com"
     assert security.mask_email("nonsense") == "***"
