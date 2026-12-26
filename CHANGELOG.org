@@ -13,7 +13,9 @@
 - Admin commands: =python -m app.admin= =invite=, =invites=,
   =cancel-invite=, =list-users=, =reset-password=, =change-email=, =purge=,
   =backup=, =restore=. Nightly backup script and systemd timer.
-- Container image and Quadlet units for rootless Podman.
+- Deployment on a VPS: Caddy for HTTPS in front of a rootless Podman
+  container (Quadlet unit) reachable only from the server itself; step-by-step
+  runbook in the README.
 - Security logging (logins, sign-ups, rate limits, refused requests; emails
   masked).
 - MIT license for the code.

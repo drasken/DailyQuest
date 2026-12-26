@@ -35,12 +35,12 @@ dynamic behavior (autosave, close-day) by requesting HTML fragments, not
 JSON. Deployment: a single container image serves everything, self-hosted on
 a VPS behind Caddy — no third-party BaaS.
 
-** Deployment (target; =deploy/= is being rewritten)
+** Deployment (=deploy/=)
 
   internet --> Caddy on the VPS (HTTPS, ports 80/443)
                  |  replaces X-Forwarded-For with the real visitor address
                  v
-               127.0.0.1:8000 (published on loopback only)
+               127.0.0.1:10000 (published on loopback only)
                  |
                [ dailyquest app container ] --> volume dailyquest-data (SQLite)
 
@@ -50,12 +50,16 @@ under rootless Podman as a systemd user service through a Quadlet unit. The
 app's port is published on =127.0.0.1= only, so Caddy is the only thing that
 can reach it: that is what makes trusting its =X-Forwarded-For= safe (see
 "Client IP"). The container is read-only, drops all capabilities and sets
-=no-new-privileges=. Who may join is decided by the app itself (invite codes,
-see "Core Data Flow"), not by the proxy.
+=no-new-privileges=; systemd caps its memory and CPU. Who may join is decided
+by the app itself (invite codes, see "Core Data Flow"), not by the proxy.
+The app runs under its own Linux user (=dailyquest=, no password, no sudo),
+separate from the admin login.
 
-Status: the code already assumes this shape. The files in =deploy/quadlet/=
-still describe the previous setup (a Cloudflare Tunnel on the author's PC)
-and are being replaced, together with the deployment runbook in the README.
+Services on the server use port 10000 and up, the same number inside the
+container and on =127.0.0.1=; Caddy routes each hostname to its port
+(=deploy/Caddyfile=). The app has normal outbound network access: Caddy runs
+outside Podman, so the app can't sit on an internal-only container network
+as it did behind the old tunnel. Commands: README, "Deployment runbook".
 =docker-compose.yml= remains for LAN testing and for portability to other hosts.
 
 * Request Pipeline

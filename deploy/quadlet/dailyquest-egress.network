@@ -1,3 +1,0 @@
-# Outbound network for cloudflared only (it dials out to Cloudflare).
-[Network]
-NetworkName=dailyquest-egress

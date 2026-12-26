@@ -67,11 +67,11 @@ them deliberately: bump a version, run the tests, read the changelog.
 
 #+BEGIN_SRC sh
 cd backend
-.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 10000
 #+END_SRC
 
-Visit =http://localhost:8000= on this machine, or
-=http://<this-machine's-LAN-IP>:8000= from any other device on the same
+Visit =http://localhost:10000= on this machine, or
+=http://<this-machine's-LAN-IP>:10000= from any other device on the same
 network (find your IP with ~ip addr~ or ~hostname -I~). Since there's no
 build step, editing a template/route and reloading the browser is enough —
 no rebuild needed (=uvicorn= without =--reload= still requires restarting
@@ -147,161 +147,209 @@ cd backend
 
 There is no CI: run the tests and ruff before committing.
 
-* Deployment runbook (self-hosted, rootless Podman + Quadlet)
+* Deployment runbook (VPS: Debian 13, Caddy, rootless Podman)
 
-#+BEGIN_QUOTE
-*Out of date.* This runbook still describes the previous setup: the
-author's PC with a Cloudflare Tunnel and Cloudflare Access. The app now
-runs on a VPS behind Caddy (see =ARCHITECTURE.org=, "Deployment"), and the
-code already expects that: without Caddy in front, per-IP limits don't see
-real visitor addresses. The VPS instructions and the matching files in
-=deploy/= are being written. Until then, use only the parts that don't
-depend on hosting: Update, Rollback, Backups, Restore, Admin tasks.
-#+END_QUOTE
+The production shape:
 
-The production shape: two rootless Podman containers run as systemd *user*
-services (Quadlet units in =deploy/quadlet/=). The app publishes no port; the
-Cloudflare Tunnel container reaches it over a private network that has no
-internet access. See =ARCHITECTURE.org=, "Deployment".
+#+BEGIN_EXAMPLE
+visitor --HTTPS--> Caddy (ports 80/443)  --> 127.0.0.1:10000 --> app container --> volume (SQLite)
+#+END_EXAMPLE
+
+- *Caddy* (Debian package, a system service) holds ports 80 and 443, gets
+  and renews the HTTPS certificate, and forwards to the app.
+- *The app* runs in a rootless Podman container as a systemd user service
+  (the Quadlet unit in =deploy/quadlet/=), owned by its own Linux user,
+  =dailyquest=. Its port is published on =127.0.0.1= only: the app trusts
+  Caddy's =X-Forwarded-For=, so nothing else may reach it.
+- *Two users on the server.* =debian= is OVH's admin user: you log in with
+  it over SSH and it has =sudo=. =dailyquest= has no password, no =sudo= and
+  no SSH login; it only runs the app. You switch to it from =debian=.
+- *Ports.* Services on this server use port 10000 and up, the same number
+  inside the container and on =127.0.0.1=. Caddy routes each hostname to
+  its port: a second service would get 10001 and its own block in the
+  Caddyfile.
 
 The app runs as a single process on purpose (login rate limits are kept in
 memory). Don't add uvicorn workers or replicas.
 
-** First deploy
+Below, =quest.example.com= stands for your real hostname and =<IPv4>= /
+=<IPv6>= for the server's addresses (OVH's "VPS installed" email).
 
-Prerequisites: the domain's DNS is managed by Cloudflare (Free plan: change
-the nameservers at your registrar; recreate the existing records as "DNS
-only" first so other sites on the domain keep working), and the host never
-sleeps (if it suspends, the app goes offline):
+** 1. Prepare the server (once, as =debian=)
+
+1. SSH key login from your PC. If you gave OVH your public key when
+   ordering, =ssh debian@<IPv4>= already works. A shortcut in
+   =~/.ssh/config= on your PC makes it =ssh dq=:
+   #+BEGIN_EXAMPLE
+   Host dq
+       HostName <IPv4>
+       User debian
+   #+END_EXAMPLE
+2. A password for =debian=: the KVM console in the OVH dashboard (the way
+   in when SSH doesn't work) needs one. Keep it in a password manager.
+   #+BEGIN_SRC sh
+   sudo passwd debian
+   #+END_SRC
+3. Updates:
+   #+BEGIN_SRC sh
+   sudo apt update && sudo apt full-upgrade
+   sudo reboot        # if a new kernel was installed
+   #+END_SRC
+4. SSH with keys only, no root login. Before closing this session, check
+   from a second terminal that =ssh dq= still works.
+   #+BEGIN_SRC sh
+   printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' \
+     | sudo tee /etc/ssh/sshd_config.d/10-hardening.conf
+   sudo sshd -t && sudo systemctl reload ssh
+   #+END_SRC
+5. Firewall: only SSH, HTTP and HTTPS come in. (=OpenSSH= is =ufw='s name
+   for port 22/tcp: =sudo ufw app info OpenSSH=.) The optional timer turns
+   the firewall off after 5 minutes in case you locked yourself out; if
+   =ssh dq= still works from a second terminal, stop it with the name it
+   printed (=sudo systemctl stop run-....timer=).
+   #+BEGIN_SRC sh
+   sudo apt install ufw
+   sudo ufw default deny incoming
+   sudo ufw default allow outgoing
+   sudo ufw allow OpenSSH
+   sudo ufw allow 80/tcp     # certificate check, redirect to HTTPS
+   sudo ufw allow 443        # HTTPS (tcp) and HTTP/3 (udp)
+   sudo ufw show added
+   sudo systemd-run --on-active=5min /usr/sbin/ufw disable   # optional safety net
+   sudo ufw enable
+   sudo ufw status verbose
+   #+END_SRC
+6. Automatic security updates. OVH doesn't manage the system inside the VPS.
+   Debian's =unattended-upgrades= installs security fixes every night
+   (often preinstalled; check with =apt list --installed unattended-upgrades=):
+   #+BEGIN_SRC sh
+   sudo apt install unattended-upgrades
+   sudo dpkg-reconfigure -plow unattended-upgrades   # answer Yes
+   #+END_SRC
+
+** 2. DNS
+
+At the domain's DNS provider, point the hostname at the server:
+
+| Type | Name    | Value    |
+|------+---------+----------|
+| A    | =quest= | =<IPv4>= |
+| AAAA | =quest= | =<IPv6>= |
+
+Check from your PC (it can take a while): =dig +short quest.example.com A=
+and =... AAAA= show the addresses. Caddy can't get a certificate before this
+works.
+
+** 3. The app user (once, as =debian=)
+
 #+BEGIN_SRC sh
-sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
+sudo apt install podman caddy git systemd-container dbus-user-session
+sudo adduser --disabled-password --comment "" dailyquest
+grep dailyquest /etc/subuid /etc/subgid   # both list a range: rootless Podman needs it
+sudo loginctl enable-linger dailyquest    # its services start at boot, nobody logged in
 #+END_SRC
 
-1. Build the image (from the repository root):
-   #+BEGIN_SRC sh
-   podman build -t localhost/dailyquest:current .
-   #+END_SRC
-2. Cloudflare dashboard (Zero Trust):
-   - Create a tunnel, copy its token. Add a public hostname pointing to
-     =http://dailyquest:8000=.
-   - Create an Access application for that hostname with an Allow policy
-     listing the testers' emails (login by one-time PIN). Test it with your
-     own email first. Set its session duration to 1 month (the default, 24
-     hours, means a new PIN email every day).
-   - Back on the tunnel's public hostname: Additional application settings →
-     Access → turn on "Protect with Access" for that application. cloudflared
-     then refuses any request without a valid Access token, so the gate holds
-     even if the Access application is later deleted or a second hostname is
-     added by mistake. The app itself can't check the token: it has no
-     internet access to fetch Cloudflare's keys.
-   - Zone settings: Always Use HTTPS on, minimum TLS 1.2. Keep Rocket
-     Loader, Email Address Obfuscation and other HTML-rewriting features off:
-     they inject inline scripts, which the Content-Security-Policy blocks.
-     Keep the "Remove visitor IP headers" Managed Transform off: per-IP rate
-     limits rely on =CF-Connecting-IP=.
-3. Store the tunnel token as a Podman secret (never in a file in the repo).
-   This prompts for it without echoing it or saving it in the shell history:
-   #+BEGIN_SRC sh
-   read -rsp 'Tunnel token: ' T && printf '%s' "$T" | podman secret create dailyquest_tunnel_token - ; unset T; echo
-   #+END_SRC
-4. App settings: copy =deploy/app.env.example= to
-   =~/.config/dailyquest/app.env= (mode 600) and fill in =DQ_CONTACT_EMAIL=
-   (shown in the alpha banner and on the privacy page), =DQ_MAX_USERS= and
-   =DQ_SIGNUP= (=invite= for the alpha).
-   The unit refuses to start without this file.
-   #+BEGIN_SRC sh
-   install -D -m 600 deploy/app.env.example ~/.config/dailyquest/app.env
-   #+END_SRC
-5. Install the units and start:
-   #+BEGIN_SRC sh
-   mkdir -p ~/.config/containers/systemd
-   cp deploy/quadlet/* ~/.config/containers/systemd/
-   systemctl --user daemon-reload
-   systemctl --user start dailyquest-tunnel   # also starts the app
-   loginctl enable-linger "$USER"             # keep running after logout / start at boot
-   #+END_SRC
-6. Backups (see below): install and enable the timer.
-7. Check: =systemctl --user status dailyquest dailyquest-tunnel=,
-   =podman healthcheck run dailyquest=, then open the public URL.
-8. Work through the pre-launch checklist below before inviting anyone.
+To work as =dailyquest=, open a full session with =machinectl= (from
+=systemd-container=). =sudo -u= or =su= don't start a user session, so
+=systemctl --user= and Podman would fail.
+
+#+BEGIN_SRC sh
+sudo machinectl shell dailyquest@
+podman info --format '{{.Host.Security.Rootless}}'   # true
+exit                                                # back to debian
+#+END_SRC
+
+** 4. Install and start the app (as =dailyquest=)
+
+#+BEGIN_SRC sh
+sudo machinectl shell dailyquest@      # from debian
+git clone https://github.com/drasken/DailyQuest.git ~/DailyQuest
+cd ~/DailyQuest
+podman build -t localhost/dailyquest:current .     # a few minutes the first time
+install -D -m 600 deploy/app.env.example ~/.config/dailyquest/app.env
+nano ~/.config/dailyquest/app.env
+#+END_SRC
+
+In =app.env=: =DQ_CONTACT_EMAIL= (shown in the alpha banner and on the
+privacy page), =DQ_MAX_USERS=, =DQ_SIGNUP=invite=, =UVICORN_ACCESS_LOG=. The
+unit refuses to start without this file. Then install the unit and start:
+
+#+BEGIN_SRC sh
+mkdir -p ~/.config/containers/systemd
+cp deploy/quadlet/* ~/.config/containers/systemd/
+systemctl --user daemon-reload
+systemctl --user start dailyquest       # starts at boot too ([Install] in the unit)
+systemctl --user status dailyquest
+curl -fsS http://127.0.0.1:10000/health # {"status":"ok"}
+journalctl --user -u dailyquest         # the app's logs
+#+END_SRC
+
+From your PC, the app must *not* answer directly:
+=curl -m 5 http://<IPv4>:10000/= fails. Nobody can create an account yet:
+that needs an invite code (Admin tasks).
+
+** 5. Caddy and HTTPS (as =debian=)
+
+#+BEGIN_SRC sh
+sudo cp /home/dailyquest/DailyQuest/deploy/Caddyfile /etc/caddy/Caddyfile
+sudo nano /etc/caddy/Caddyfile          # replace quest.example.com with the real hostname
+sudo caddy validate --config /etc/caddy/Caddyfile
+sudo systemctl reload caddy
+sudo journalctl -u caddy -f             # watch the certificate arrive; Ctrl+C to stop
+#+END_SRC
+
+Check from your PC: =https://quest.example.com= shows the welcome page, and
+=curl -I http://quest.example.com= answers with a redirect to =https://=.
+
+** 6. Backups and logs
+
+Backups, as =dailyquest=. =deploy/backup.sh= takes a consistent snapshot with
+SQLite's backup API inside the running container (never =cp= the live
+database), copies it to =~/dailyquest-backups/= (mode 600) and keeps the
+newest 14. Then it runs =python -m app.admin purge=, which deletes expired
+sessions. Accounts are never deleted automatically.
+
+#+BEGIN_SRC sh
+mkdir -p ~/.config/systemd/user
+cp ~/DailyQuest/deploy/systemd/dailyquest-backup.* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now dailyquest-backup.timer   # nightly at 03:30
+systemctl --user start dailyquest-backup.service        # run one now
+journalctl --user -u dailyquest-backup                  # "backup ok: ..."
+#+END_SRC
+
+A copy off the server (encrypted) is still to be set up: until then, a lost
+VPS means lost data.
+
+Log retention, as =debian=. The privacy page promises 30 days; journald
+otherwise keeps logs until its size limit (IP addresses are personal data):
+
+#+BEGIN_SRC sh
+sudo mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nMaxRetentionSec=30day\n' | sudo tee /etc/systemd/journald.conf.d/retention.conf
+sudo systemctl restart systemd-journald
+#+END_SRC
 
 ** Pre-launch checklist
 
 The privacy page promises nightly backups kept 14 days and logs kept 30
-days. Each box below makes one of
-those true or checks the gate.
+days. Each box makes a promise true or checks a protection.
 
-- [ ] Backup timer enabled, one backup taken, one restore tested (below).
-- [ ] Log retention set to 30 days (journald keeps logs until its size limit
-      otherwise; IP addresses are personal data):
-      #+BEGIN_SRC sh
-      sudo mkdir -p /etc/systemd/journald.conf.d
-      printf '[Journal]\nMaxRetentionSec=30day\n' | sudo tee /etc/systemd/journald.conf.d/retention.conf
-      sudo systemctl restart systemd-journald
-      #+END_SRC
-- [ ] Access: session duration 1 month; "Protect with Access" on for the
-      tunnel hostname.
-- [ ] From a private window, the public URL shows the Cloudflare Access login,
-      not the app. Only after the PIN does the app appear.
+- [ ] Backup timer enabled, one backup taken, one restore tested (Restore).
+- [ ] Log retention set to 30 days.
+- [ ] From your PC, =curl -m 5 http://<IPv4>:10000/= fails; =sudo ufw status=
+      lists only SSH, 80 and 443.
 - [ ] Headers: scan the public URL (e.g. securityheaders.com): CSP, HSTS,
       X-Frame-Options, no =server= header; a page has =Cache-Control: no-store=.
 - [ ] Desktop browser: no CSP errors in the console; autosave and Close Day
       work.
-- [ ] Phone: create an account with an invite code, start a quest, add
-      the app to the home screen, log in there, continue the same quest.
+- [ ] Phone: create an account with an invite code, start a quest, add the
+      app to the home screen, log in there, continue the same quest.
+- [ ] Privacy page: your name and contact filled in.
 
-** Update
+** Admin tasks (as =dailyquest=)
 
-#+BEGIN_SRC sh
-git pull
-podman tag localhost/dailyquest:current localhost/dailyquest:previous
-podman build -t localhost/dailyquest:current .
-systemctl --user restart dailyquest   # migrations run automatically at startup
-#+END_SRC
-
-Take a backup first (=deploy/backup.sh=) if the update contains a migration.
-
-** Rollback
-
-#+BEGIN_SRC sh
-podman tag localhost/dailyquest:previous localhost/dailyquest:current
-systemctl --user restart dailyquest
-#+END_SRC
-
-If the bad version ran a migration, the older code may not understand the
-newer schema: restore the backup taken before the update (below).
-
-** Backups
-
-=deploy/backup.sh= takes a consistent snapshot with SQLite's backup API
-inside the running container (never =cp= the live database), copies it to
-=~/dailyquest-backups/= (mode 600) and keeps the newest 14. Set
-=DQ_BACKUP_MIRROR= to a directory on another disk to keep a second copy.
-After the backup it runs =python -m app.admin purge=, which deletes expired
-sessions. Accounts are never deleted automatically.
-
-#+BEGIN_SRC sh
-cp deploy/systemd/dailyquest-backup.* ~/.config/systemd/user/
-# edit the ExecStart path in dailyquest-backup.service if the repo lives elsewhere
-systemctl --user daemon-reload
-systemctl --user enable --now dailyquest-backup.timer   # nightly at 03:30
-systemctl --user start dailyquest-backup.service        # run one now
-journalctl --user -u dailyquest-backup                  # check it worked
-#+END_SRC
-
-** Restore
-
-#+BEGIN_SRC sh
-systemctl --user stop dailyquest-tunnel dailyquest
-podman run --rm -v dailyquest-data:/app/data -v ~/dailyquest-backups:/backup:ro,Z \
-  -e DATABASE_URL=sqlite:////app/data/dailyquest.db \
-  localhost/dailyquest:current python -m app.admin restore /backup/dailyquest-YYYY-MM-DD-HHMM.db
-systemctl --user start dailyquest-tunnel
-#+END_SRC
-
-Test a restore once before inviting anyone.
-
-** Admin tasks
+Open a session with =sudo machinectl shell dailyquest@= first.
 
 #+BEGIN_SRC sh
 podman exec dailyquest python -m app.admin invite "Anna"      # new invite code
@@ -322,4 +370,54 @@ journalctl --user -u dailyquest            # app and security logs
   give it to them privately and ask them to change it in Settings.
 - =change-email= fixes a mistyped email, so the tester can log in.
 - To stop new sign-ups without affecting current players, set
-  ~DQ_SIGNUP=closed~ in =~/.config/dailyquest/app.env= and restart the app.
+  ~DQ_SIGNUP=closed~ in =~/.config/dailyquest/app.env=, then
+  =systemctl --user restart dailyquest=. The same goes for
+  ~UVICORN_ACCESS_LOG=false~ (no request log).
+- Caddy's own messages (certificates, errors), as =debian=:
+  =sudo journalctl -u caddy=.
+
+** Update (as =dailyquest=)
+
+#+BEGIN_SRC sh
+cd ~/DailyQuest
+~/DailyQuest/deploy/backup.sh           # first, if the update contains a migration
+git pull
+podman tag localhost/dailyquest:current localhost/dailyquest:previous
+podman build -t localhost/dailyquest:current .
+systemctl --user restart dailyquest     # migrations run automatically at startup
+#+END_SRC
+
+If the Quadlet unit or the Caddyfile changed, copy them again (steps 4 and
+5) and run =systemctl --user daemon-reload= or =sudo systemctl reload caddy=.
+
+** Rollback (as =dailyquest=)
+
+#+BEGIN_SRC sh
+podman tag localhost/dailyquest:previous localhost/dailyquest:current
+systemctl --user restart dailyquest
+#+END_SRC
+
+If the bad version ran a migration, the older code may not understand the
+newer schema: restore the backup taken before the update.
+
+** Restore (as =dailyquest=)
+
+#+BEGIN_SRC sh
+systemctl --user stop dailyquest
+podman run --rm -v dailyquest-data:/app/data -v ~/dailyquest-backups:/backup:ro \
+  -e DATABASE_URL=sqlite:////app/data/dailyquest.db \
+  localhost/dailyquest:current python -m app.admin restore /backup/dailyquest-YYYY-MM-DD-HHMM.db
+systemctl --user start dailyquest
+#+END_SRC
+
+Test a restore once before inviting anyone.
+
+** Maintenance (about once a month)
+
+- System, as =debian=: =sudo apt update && sudo apt upgrade=. Security fixes
+  install by themselves, but a new kernel needs a reboot: if
+  =/var/run/reboot-required= exists, =sudo reboot=, then check the app is
+  back (open the site).
+- The app's image: Python and the pip packages are pinned to exact versions
+  (=Dockerfile=, =backend/requirements.txt=) and apt doesn't touch them.
+  Bump them on your PC, run the tests, commit, then Update on the server.

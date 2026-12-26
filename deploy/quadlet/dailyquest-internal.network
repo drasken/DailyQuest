@@ -1,5 +1,0 @@
-# Private network between the app and cloudflared. Internal: no route to the
-# internet, so the app container can't call out even if compromised.
-[Network]
-NetworkName=dailyquest-internal
-Internal=true

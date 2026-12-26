@@ -3,7 +3,7 @@ Description=Nightly DailyQuestRPG backup
 
 [Timer]
 OnCalendar=*-*-* 03:30
-# Run at next boot if the PC was off at 03:30.
+# Run at next boot if the server was off at 03:30.
 Persistent=true
 
 [Install]

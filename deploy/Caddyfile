@@ -1,0 +1,20 @@
+# Caddy configuration for the VPS. Copy to /etc/caddy/Caddyfile, replace
+# quest.example.com with the real hostname (its DNS A/AAAA records must point
+# to the server), then: sudo systemctl reload caddy
+#
+# What Caddy does here, all by default:
+# - gets and renews the HTTPS certificate (Let's Encrypt) for the hostname;
+# - redirects http:// to https://;
+# - forwards requests to the app and *replaces* any X-Forwarded-For the
+#   visitor sent with the address that really connected, so the app's per-IP
+#   limits see real visitors (the app trusts this header; see the Dockerfile);
+# - writes no access log (there is no `log` line).
+#
+# Another service later: add a block like this one with its own hostname and
+# its own port (10001, 10002, ...), published on 127.0.0.1 only.
+
+quest.example.com {
+	reverse_proxy 127.0.0.1:10000
+	# Don't advertise the server software (the app doesn't either).
+	header -Server
+}

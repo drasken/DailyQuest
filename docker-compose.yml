@@ -2,12 +2,11 @@ services:
   app:
     build: .
     ports:
-      # Local testing from the LAN only. Production on the PC uses the Quadlet
-      # units in deploy/quadlet/ instead, which publish no port at all. If you
-      # ever deploy with this file, remove `ports`: cloudflared reaches the app
-      # over the compose network, and nothing else must be able to spoof the
-      # proxy headers the app trusts.
-      - "8000:8000"
+      # Local testing from the LAN only. Production uses the Quadlet unit in
+      # deploy/quadlet/ behind Caddy. If you ever deploy with this file, publish
+      # on 127.0.0.1 only ("127.0.0.1:10000:10000") behind a proxy that replaces
+      # X-Forwarded-For: the app trusts that header.
+      - "10000:10000"
     environment:
       - DATABASE_URL=sqlite:////app/data/dailyquest.db
     volumes:
@@ -18,18 +17,6 @@ services:
       - /tmp
     security_opt:
       - no-new-privileges:true
-
-  # Exposes the app to the internet with no inbound ports opened on your router.
-  # Create a tunnel in the Cloudflare Zero Trust dashboard, point it at
-  # http://app:8000, put its token in .env as TUNNEL_TOKEN, then uncomment.
-  # cloudflared:
-  #   image: docker.io/cloudflare/cloudflared:2026.11.2
-  #   command: tunnel --no-autoupdate run
-  #   environment:
-  #     - TUNNEL_TOKEN=${TUNNEL_TOKEN}
-  #   depends_on:
-  #     - app
-  #   restart: unless-stopped
 
 volumes:
   dqdata:
