@@ -80,12 +80,22 @@ the process itself to pick up Python changes, though).
 ** Option B: run via Podman/Docker Compose (LAN testing; production uses Quadlet, see the runbook below)
 
 #+BEGIN_SRC sh
-cp .env.example .env            # only TUNNEL_TOKEN matters, and only for deployment
 podman-compose up -d --build   # or: docker compose up -d --build
 #+END_SRC
 
 Visit the same way as Option A. See "Resetting local data" below for how
 the database is stored differently in this mode.
+
+** Creating an account locally
+
+Nobody can create an account without an invite code, locally too. Make one
+and use it on the "Create account" page:
+
+#+BEGIN_SRC sh
+cd backend
+.venv/bin/python -m app.admin invite me        # Option A
+podman-compose exec app python -m app.admin invite me   # Option B
+#+END_SRC
 
 ** Database schema and migrations
 
@@ -123,8 +133,9 @@ cd backend
 .venv/bin/pytest
 #+END_SRC
 
-The suite covers the rules engine plus the real HTTP flows (auth, security
-protections, a full 28-day adventure) against a throwaway database.
+The suite covers the rules engine plus the real HTTP flows (sign-up and
+login, security protections, a full 28-day adventure, migrations) against a
+throwaway database.
 
 ** Linting
 
@@ -134,10 +145,19 @@ cd backend
 .venv/bin/ruff format .         # format
 #+END_SRC
 
-CI (=.github/workflows/ci.yml=) runs ruff, the tests and =pip-audit= on every
-push; Dependabot proposes dependency and base-image bumps weekly.
+There is no CI: run the tests and ruff before committing.
 
 * Deployment runbook (self-hosted, rootless Podman + Quadlet)
+
+#+BEGIN_QUOTE
+*Out of date.* This runbook still describes the previous setup: the
+author's PC with a Cloudflare Tunnel and Cloudflare Access. The app now
+runs on a VPS behind Caddy (see =ARCHITECTURE.org=, "Deployment"), and the
+code already expects that: without Caddy in front, per-IP limits don't see
+real visitor addresses. The VPS instructions and the matching files in
+=deploy/= are being written. Until then, use only the parts that don't
+depend on hosting: Update, Rollback, Backups, Restore, Admin tasks.
+#+END_QUOTE
 
 The production shape: two rootless Podman containers run as systemd *user*
 services (Quadlet units in =deploy/quadlet/=). The app publishes no port; the
@@ -186,7 +206,8 @@ sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.ta
    #+END_SRC
 4. App settings: copy =deploy/app.env.example= to
    =~/.config/dailyquest/app.env= (mode 600) and fill in =DQ_CONTACT_EMAIL=
-   (shown in the alpha banner and on the privacy page) and =DQ_MAX_USERS=.
+   (shown in the alpha banner and on the privacy page), =DQ_MAX_USERS= and
+   =DQ_SIGNUP= (=invite= for the alpha).
    The unit refuses to start without this file.
    #+BEGIN_SRC sh
    install -D -m 600 deploy/app.env.example ~/.config/dailyquest/app.env
@@ -206,8 +227,8 @@ sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.ta
 
 ** Pre-launch checklist
 
-The privacy page promises nightly backups kept 14 days, Guest deletion after
-30 days without a visit, and logs kept 30 days. Each box below makes one of
+The privacy page promises nightly backups kept 14 days and logs kept 30
+days. Each box below makes one of
 those true or checks the gate.
 
 - [ ] Backup timer enabled, one backup taken, one restore tested (below).
@@ -226,8 +247,8 @@ those true or checks the gate.
       X-Frame-Options, no =server= header; a page has =Cache-Control: no-store=.
 - [ ] Desktop browser: no CSP errors in the console; autosave and Close Day
       work.
-- [ ] Phone: log in through Access, start as Guest, add credentials, add to
-      the home screen, log in there, continue the same quest.
+- [ ] Phone: create an account with an invite code, start a quest, add
+      the app to the home screen, log in there, continue the same quest.
 
 ** Update
 
@@ -256,8 +277,8 @@ newer schema: restore the backup taken before the update (below).
 inside the running container (never =cp= the live database), copies it to
 =~/dailyquest-backups/= (mode 600) and keeps the newest 14. Set
 =DQ_BACKUP_MIRROR= to a directory on another disk to keep a second copy.
-After the backup it runs =python -m app.admin purge=: expired sessions and
-Guests inactive for 30 days (=DQ_GUEST_RETENTION_DAYS=) are deleted.
+After the backup it runs =python -m app.admin purge=, which deletes expired
+sessions. Accounts are never deleted automatically.
 
 #+BEGIN_SRC sh
 cp deploy/systemd/dailyquest-backup.* ~/.config/systemd/user/
@@ -283,11 +304,22 @@ Test a restore once before inviting anyone.
 ** Admin tasks
 
 #+BEGIN_SRC sh
+podman exec dailyquest python -m app.admin invite "Anna"      # new invite code
+podman exec dailyquest python -m app.admin invites            # who used which invite
+podman exec dailyquest python -m app.admin cancel-invite 3    # stop unused invite no. 3
 podman exec dailyquest python -m app.admin list-users
 podman exec dailyquest python -m app.admin reset-password someone@example.com
+podman exec dailyquest python -m app.admin change-email typo@exmaple.com right@example.com
 podman exec dailyquest python -m app.admin purge   # also runs nightly and at startup
 journalctl --user -u dailyquest            # app and security logs
 #+END_SRC
 
-=reset-password= prints a one-time password and ends the user's sessions;
-give it to them privately and ask them to change it in Settings.
+- =invite= prints a single-use code (like =ABCD-EFGH-JKMN=) once: only its
+  fingerprint is stored, so it can't be shown again. The note is just for
+  you (a name), shown by =invites=. Send each tester their own code
+  privately; a leaked code lets in one person at most.
+- =reset-password= prints a one-time password and ends the user's sessions;
+  give it to them privately and ask them to change it in Settings.
+- =change-email= fixes a mistyped email, so the tester can log in.
+- To stop new sign-ups without affecting current players, set
+  ~DQ_SIGNUP=closed~ in =~/.config/dailyquest/app.env= and restart the app.

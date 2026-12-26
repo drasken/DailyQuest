@@ -3,19 +3,27 @@
 * 0.1.0 — closed alpha (unreleased)
 
 ** Added
+- Create account with a personal, single-use invite code (Log In / Create
+  account on the welcome page). =DQ_SIGNUP= turns sign-up off (=closed=)
+  without affecting current players.
 - Alpha banner with a feedback link, and pages for How to play, Privacy and
   About (with attribution of the original game); readable without logging in.
 - Settings: download all your data (JSON) and delete your account.
 - Home-screen icons (PWA) and theme colour.
-- Admin commands: =python -m app.admin= =list-users=, =reset-password=,
+- Admin commands: =python -m app.admin= =invite=, =invites=,
+  =cancel-invite=, =list-users=, =reset-password=, =change-email=, =purge=,
   =backup=, =restore=. Nightly backup script and systemd timer.
-- Deployment with rootless Podman + Quadlet units: the app has no published
-  port and no internet access; only the Cloudflare Tunnel reaches it.
-- Security logging (logins, rate limits, refused requests; emails masked).
-- CI on GitHub Actions (ruff, pytest, pip-audit) and Dependabot.
+- Container image and Quadlet units for rootless Podman.
+- Security logging (logins, sign-ups, rate limits, refused requests; emails
+  masked).
 - MIT license for the code.
 
 ** Changed
+- No more Guest accounts: every account has an email and a password. The
+  migration deletes existing Guests with their data. Sessions last 30 days
+  from the last visit.
+- Autosave no longer replaces the row after a save, and text is saved
+  while typing (0.8 s after the last key), not only when leaving the field.
 - Every page now has its own date: an adventure covers 28 days in a row from
   its start. A page can be closed on its day or any time later, so closing
   late no longer uses up the next day. Missed days are filled in, oldest
@@ -31,6 +39,17 @@
 - Container images pinned to exact versions; the server software header is
   no longer sent.
 
+** Fixed
+- Ticking a task right after typing in it no longer loses the tick.
+- The last change is no longer lost when following a link, reloading or
+  closing the app on a phone: unsaved fields are sent as the page goes away.
+- A save that failed (no connection, server busy) is tried again, and the
+  warning goes away once it succeeds. A day already closed on another device
+  gets a clear message instead.
+- New-adventure form: line breaks count as one character, as in the browser;
+  fields of only spaces are refused; after an error the form keeps what was
+  typed.
+
 ** Security
 - Request bodies over 64 KB are refused.
 - Total number of users is capped (=DQ_MAX_USERS=, default 100).
@@ -39,17 +58,24 @@
   rebuilds a table.
 - Rate limits can no longer be bypassed by sending many requests at once;
   the user cap holds under concurrent sign-ups.
-- "Add credentials" is rate-limited, so it can't be used to check quickly
-  whether an email is registered.
+- Sign-up is rate-limited per connection (wrong invite codes, accounts
+  created); an invite code can be used only once, even by two requests at
+  the same moment. Only a hash of each code is stored.
+- The visitor's address comes from the HTTPS proxy, so a forged header can
+  no longer dodge the per-IP limits; an IPv6 connection's whole /64 block
+  counts as one visitor.
+- At most 2 password checks run at once (8 more may wait); beyond that the
+  server answers "busy", so a login flood can't freeze the app.
+- Log lines can't be forged with line breaks in typed values; database
+  errors no longer write journal text to the log.
 - Pages are sent with =Cache-Control: no-store=; over HTTPS the session
   cookie is =__Host-dq_session=.
-- Guests inactive for 30 days are deleted (nightly and at startup); the
-  welcome and home pages tell Guests to add credentials before installing
-  the app or switching device.
 
 ** Performance
 - CSS and JS have versioned URLs and are cached for a year; a deploy can't
   leave a stale script running. htmx no longer delays the first paint.
+- A burst of about 70 requests at once no longer freezes the app (a new
+  database connection per request instead of a shared pool).
 
 * Before 0.1.0
 Development phases 1–4 (see git history): Vue SPA replaced by FastAPI +

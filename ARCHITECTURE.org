@@ -32,31 +32,30 @@ No separate frontend process or build step: the backend renders full HTML
 pages directly (Jinja2 templates in =backend/app/templates/=), and htmx
 (self-hosted, =backend/app/static/htmx.min.js=) drives the small amount of
 dynamic behavior (autosave, close-day) by requesting HTML fragments, not
-JSON. Deployment: a single container image serves everything, self-hosted behind
-a Cloudflare Tunnel — no inbound ports opened, no third-party BaaS.
+JSON. Deployment: a single container image serves everything, self-hosted on
+a VPS behind Caddy — no third-party BaaS.
 
-** Deployment (=deploy/quadlet/=)
+** Deployment (target; =deploy/= is being rewritten)
 
-  internet --> Cloudflare (Access gate, TLS) <== outbound tunnel ==
-                                                                  |
-      +-- dailyquest-egress network ------------------------------+--+
-      |                                          [ dailyquest-tunnel ] |
-      +-- dailyquest-internal network (no internet) ------------|------+
-      |                                                   http://dailyquest:8000
-      |                         [ dailyquest app ] <------------+
-      |                                |
-      +--------------------------------|-------------------------------+
-                                       v
-                          volume dailyquest-data (SQLite)
+  internet --> Caddy on the VPS (HTTPS, ports 80/443)
+                 |  replaces X-Forwarded-For with the real visitor address
+                 v
+               127.0.0.1:8000 (published on loopback only)
+                 |
+               [ dailyquest app container ] --> volume dailyquest-data (SQLite)
 
-Rootless Podman containers run as systemd user services through Quadlet
-units. The app publishes no port: only cloudflared, on the internal network,
-reaches it, which is what makes trusting proxy headers safe. The app's
-network has no route out. Both containers are read-only, drop all
-capabilities and set =no-new-privileges=; the tunnel token is a Podman secret.
-A testers-only Cloudflare Access application sits in front of the hostname,
-and cloudflared enforces its token ("Protect with Access") so the gate holds
-even if the Access application is misconfigured.
+A VPS (OVH, in the EU, Debian 13) dedicated to the app. Caddy terminates
+HTTPS (automatic certificates) and forwards to the app container, which runs
+under rootless Podman as a systemd user service through a Quadlet unit. The
+app's port is published on =127.0.0.1= only, so Caddy is the only thing that
+can reach it: that is what makes trusting its =X-Forwarded-For= safe (see
+"Client IP"). The container is read-only, drops all capabilities and sets
+=no-new-privileges=. Who may join is decided by the app itself (invite codes,
+see "Core Data Flow"), not by the proxy.
+
+Status: the code already assumes this shape. The files in =deploy/quadlet/=
+still describe the previous setup (a Cloudflare Tunnel on the author's PC)
+and are being replaced, together with the deployment runbook in the README.
 =docker-compose.yml= remains for LAN testing and for portability to other hosts.
 
 * Request Pipeline
@@ -81,9 +80,8 @@ Every HTTP request passes, in order, through:
    the =Session= row by the token's SHA-256 (only the hash is stored), in the
    threadpool so the event loop never blocks on SQLite. Expired → deleted.
    Valid → =request.state.user_id= is set, and the expiry is renewed at most
-   once a day (sliding lifetime: 30 days for both by default; for Guests it's
-   =DQ_GUEST_RETENTION_DAYS=), re-sending the cookie unless the route itself set or cleared
-   it. No valid session and a non-public path → redirect to =/welcome= (or an
+   once a day (sliding lifetime of 30 days, =SESSION_TTL=), re-sending the
+   cookie unless the route itself set or cleared it. No valid session and a non-public path → redirect to =/welcome= (or an
    =HX-Redirect= header for htmx requests).
 3. The route. Protected routes get the =User= through =get_current_user=
    (=routes/deps.py=), loaded in the route's own DB session so it can be
@@ -97,33 +95,44 @@ the security headers itself.
 
 *Logging* (=logging_config.py=): =dailyquest.*= loggers write to stderr
 (journald under Quadlet): logins ok/failed (email masked as =r***@domain=),
-rate-limit hits, guest creation, the user cap, password changes, refused
-cross-site and oversized requests, purge counts. Never passwords or
-tokens.
+accounts created and refused invite codes, rate-limit hits, the user cap,
+password changes, refused cross-site and oversized requests, purge counts.
+Never passwords, tokens or invite codes. =SingleLineFormatter= escapes
+control characters (a line break becomes =\x0a=), so a value a visitor typed
+can't forge an extra log line. Database errors never include the statement's
+values (=hide_parameters=), so journal text never reaches the log.
 
 *Rate limits* (=security.RateLimiter=, in memory): each attempt reserves a
 slot with =try_acquire= /before/ the slow work (bcrypt), in one locked step,
 so a burst of concurrent requests can't all pass the check; a successful
-login gives its slot back. Limits: failed logins per email and per IP,
-wrong current passwords (change password, delete account), guest creation
-per IP, and "add credentials" email checks per user and per IP (that check
-reveals whether an email is registered). The user cap is checked and the
-row inserted under one lock.
+attempt gives its slot back. Limits: failed logins per email and per IP,
+wrong current passwords (change password, delete account), wrong invite
+codes per IP, and accounts created per IP. Per-IP limits count an IPv4
+address as one visitor and a whole IPv6 /64 block as one visitor
+(=security.rate_limit_key=): a home or phone connection gets a /64 and could
+otherwise use a new address for every attempt. The user cap is checked and
+the row inserted under one lock.
 
-*Guest retention*: a Guest's only key is its session cookie. Once the
-session expires (=DQ_GUEST_RETENTION_DAYS= without a visit, default 30) nobody
-can reach the data, so =purge_stale_sessions_and_guests= deletes the Guest:
-at startup and nightly (=python -m app.admin purge=, run by
-=deploy/backup.sh= after the backup). Registered users are never purged.
+*Password checks* (bcrypt, =security._password_check_slot=): at most 2 run
+at once and 8 more may wait. Beyond that the request gets 503 "busy" with
+=Retry-After: 5= (=PasswordCheckBusy=) and its rate-limit slot is given
+back, so a flood of logins can't occupy every worker thread and freeze the
+rest of the app.
 
-*Client IP* (=security.client_ip=): taken from =CF-Connecting-IP=, which
-Cloudflare sets itself. Not from =X-Forwarded-For=: Cloudflare appends to a
-client-supplied value and uvicorn trusts its first entry, so it's spoofable
-(uvicorn's own access-log IPs are therefore not reliable; the =dailyquest.*=
-logs are). Safe only because the app is reachable solely through the tunnel.
+*Database connections* (=db.py=): a new SQLite connection per request
+(=NullPool=) instead of a shared pool. With the pool, a burst of about 70
+requests froze the app: requests held a connection while waiting for a
+worker thread, threads waited for a connection.
+
+*Client IP* (=security.client_ip=): =request.client=, which uvicorn
+(=--proxy-headers --forwarded-allow-ips "*"=) fills from =X-Forwarded-For=.
+Caddy /replaces/ any value the visitor sent with the address that really
+connected, and the app's port is published on =127.0.0.1= only, so nothing
+but Caddy can set that header. No other header is read: a forged
+=CF-Connecting-IP= is ignored. Local runs see the socket address.
 
 The session cookie is HttpOnly, SameSite=Lax, and over HTTPS (uvicorn runs
-with =--proxy-headers= behind the tunnel) Secure with the =__Host-= prefix,
+with =--proxy-headers= behind Caddy) Secure with the =__Host-= prefix,
 so no sibling subdomain can plant or overwrite it. The token is an opaque random value, not a JWT — there's no
 distributed system that would justify a signed stateless token.
 
@@ -132,16 +141,25 @@ distributed system that would justify a signed stateless token.
 The app has one central ritual — closing a Daily Quest — that everything
 else supports. Walked through end to end:
 
-1. *Identity.* =/welcome= offers "Continue as Guest" (=POST /welcome/guest=:
-   a new anonymous =User= + =Session=, rate-limited per IP and capped at
-   =DQ_MAX_USERS= users in total, the only way a user row is created) or "Log In"
-   (=/login=: a new =Session= for an existing registered =User=;
-   rate-limited per email and per IP; any Guest session this browser had is
-   dropped, and the login page warns first if that Guest has progress).
-   A Guest registers in place from Settings (=add-credentials=), keeping all
-   progress. Every identity or privilege change rotates the session token.
-   Settings also offers change-password (needs the current one; logs out
-   every other device) and "log out all other devices".
+1. *Identity.* =/welcome= offers "Log In" and "Create account". Every
+   account has an email and a password; there are no anonymous accounts.
+   - *Create account* (=/signup=) needs a personal, single-use invite code
+     made by the admin (=python -m app.admin invite NOTE=, printed once; only
+     its SHA-256 is stored in =invites=). The checks run in an order that
+     reveals as little as possible: form problems first, then the code
+     (wrong codes limited per IP), and only then whether the email is
+     taken. The user row is created and the code spent in one transaction,
+     under the user-cap lock, by a conditional =UPDATE=: two requests with one
+     code can't both succeed. This is the only place a user row is created,
+     so =DQ_MAX_USERS= is checked here. =DQ_SIGNUP= switches sign-up between
+     =invite= and =closed= (current players carry on); any other value counts
+     as =closed=, so a typo can't open the doors.
+   - *Log In* (=/login=): a new =Session= for an existing user, rate-limited
+     per email and per IP.
+   Every identity or privilege change rotates the session token. Settings
+   also offers change-password (needs the current one; logs out every other
+   device) and "log out all other devices". The admin can fix a mistyped
+   email (=change-email=) or set a one-time password (=reset-password=).
 
 2. *Character & Main Quest setup* (=/quest/new=). The user fills in the
    Character (name, description) and the Main Quest (objective, Major Award,
@@ -153,7 +171,20 @@ else supports. Walked through end to end:
 
 3. *Daily Quest cycle* (=/quest=). The page shows the current open
    =DailyQuest= and its 10 =Task= rows. Mission and task edits autosave via
-   htmx (=PATCH=, HTML fragment responses). The rules engine isn't involved.
+   htmx (=PATCH=). The rules engine isn't involved.
+   - A save answers =204 No Content= and nothing on the page is replaced:
+     the field already shows what was saved. (Replacing the row used to drop
+     a tick queued while a text save was running.)
+   - Text saves 0.8 s after typing stops, and again on =change=.
+   - When the page is hidden or left (link, reload, phone closing the app),
+     =app.js= sends every field the server hasn't confirmed yet once more
+     with =fetch(keepalive)=, which the browser finishes after the page is
+     gone. Saves store the whole row, so a duplicate is harmless.
+   - A save that failed for a passing reason (no connection, server busy or
+     restarting) is retried after 2, 5, 10, 20, then every 30 seconds, and at
+     once when the connection comes back; the notice clears when everything
+     is saved. A 409 (the day was closed, e.g. on another device) gets its own
+     message and no retry. Close Day is never retried by itself.
 
 4. *Closing a day* (htmx =POST /daily-quests/{id}/close=):
    - *Dated pages:* a Main Quest covers 28 calendar dates in a row, so every
@@ -194,18 +225,21 @@ else supports. Walked through end to end:
 
 #+BEGIN_EXAMPLE
 User 1---* Session
+User 0..1---* Invite        (used_by; emptied if the account is deleted)
 User 1---1 Character 1---* MainQuest 1---* DailyQuest 1---* Task
                                 |
                                 +---------* SubQuestResult
 #+END_EXAMPLE
 
 All foreign keys are enforced (=PRAGMA foreign_keys=ON=) with =ON DELETE
-CASCADE=, so deleting a User removes everything it owns.
+CASCADE=, so deleting a User removes everything it owns (an invite it used
+keeps saying it was used: =used_by= is set to NULL).
 
 | Entity         | Key fields                                                                                  |
 |----------------+---------------------------------------------------------------------------------------------|
-| User           | optional email (normalized lowercase, unique), optional bcrypt password_hash               |
+| User           | email (normalized lowercase, unique), bcrypt password_hash                                 |
 | Session        | token_hash (SHA-256 of the cookie token, PK), user_id, expires_at                          |
+| Invite         | id (small number), code_hash (SHA-256), note, created_at, used_at, used_by, cancelled_at   |
 | Character      | user_id (unique), name, description, level, hp (wounds taken, 0-3)                         |
 | MainQuest      | objective, major_award, minor_award, start_date, created_at, status (active/completed/failed) |
 | DailyQuest     | day_number (1-28, unique per quest), opened_on, status, mission_text, closed_on, tasks_completed, gold_coins_earned, hp_damage_taken |
@@ -217,7 +251,9 @@ Field-level detail lives in the model classes (=backend/app/models/*.py=).
 *Schema changes* go through Alembic (=backend/migrations/=). Migrations run
 automatically at startup (=app/migrate.py=). A database created before
 migrations existed (2026-11-26) is refused with a clear error and must be
-deleted once. A test (=tests/test_infra.py=) fails if the models and the
+deleted once. Revisions: =0001= baseline, =0002= CHECK constraints, =0003=
+=invites= table, =0004= removes Guest accounts (users without an email, with
+everything they owned) and makes email and password required. A test (=tests/test_infra.py=) fails if the models and the
 migrations drift apart; =tests/test_migrations.py= upgrades a database holding
 a game and checks nothing is lost.
 
@@ -226,9 +262,9 @@ constraints bound every status value and numeric range (wounds 0-3, day
 1-28, tasks completed 0-10, task position 0-9, week 1-4, Gold 0-3 a day,
 Platinum 0-3 a week).
 
-*Housekeeping* at startup: expired sessions are deleted, then Guest users
-left without any session (unreachable: no password to log in with) are
-deleted with their data.
+*Housekeeping*: expired sessions are deleted (=purge_expired_sessions=) at
+startup and nightly (=python -m app.admin purge=, run by =deploy/backup.sh=
+after the backup). Accounts are never deleted automatically.
 
 * Module Map
 
@@ -239,22 +275,22 @@ deleted with their data.
 | app/main.py                  | App entrypoint: middleware order, routers, =/static=, startup (migrations + housekeeping). API docs disabled |
 | app/security_middleware.py   | CSRF check (Fetch Metadata / Origin), request body size limit, security headers (CSP, framing, HSTS…) |
 | app/errors.py                | Exception handlers: HTML error page, htmx text fragments, generic 500 with security headers |
-| app/logging_config.py        | Handler and level for the =dailyquest.*= loggers (=DQ_LOG_LEVEL=) |
+| app/logging_config.py        | Handler, level (=DQ_LOG_LEVEL=) and =SingleLineFormatter= (escapes control characters) for the =dailyquest.*= loggers |
 | app/session_middleware.py    | Session cookie lifecycle: resolve, renew, expire, redirect; session create/delete helpers; purge |
-| app/security.py              | Session token generation/hashing, password policy + bcrypt (72-byte limit, constant-work verify), email normalization and masking, in-memory rate limiters, =MAX_USERS= cap |
+| app/security.py              | Session token generation/hashing, password policy + bcrypt (72-byte limit, constant-work verify, at most 2 running + 8 waiting), invite codes (make, normalize, hash), email normalization and masking, in-memory rate limiters, client IP and its rate-limit key, =MAX_USERS= cap, =DQ_SIGNUP= mode |
 | app/timeutil.py              | Naive-UTC timestamps for SQLite; the user's local date from the =dq_tz= cookie |
-| app/db.py                    | Engine, SQLite pragmas (WAL, busy timeout, foreign keys), constraint naming convention |
+| app/db.py                    | Engine (=NullPool=, =hide_parameters=), SQLite pragmas (WAL, busy timeout, foreign keys), constraint naming convention |
 | app/migrate.py               | Runs =alembic upgrade head= programmatically; refuses pre-migration databases |
 | app/models/                  | One file per entity, ORM mapping and constraints only — no business logic |
 | app/core/rules.py            | The entire rules engine. Pure, no DB access, unit-tested against the PDF's thresholds and worked example |
-| app/routes/                  | Route handlers rendering templates/fragments; the only layer that calls both =models/= and =core/rules.py=. =auth.py= (welcome, login, logout, account settings), =account.py= (export data as JSON, delete account), =main_quest.py= (setup, quest page), =daily_quest.py= (autosave, close day), =log.py=, =pages.py= (home, settings; public About / How to play / Privacy), =deps.py= |
+| app/routes/                  | Route handlers rendering templates/fragments; the only layer that calls both =models/= and =core/rules.py=. =auth.py= (welcome, create account, login, logout, account settings), =account.py= (export data as JSON, delete account), =main_quest.py= (setup, quest page), =daily_quest.py= (autosave, close day), =log.py=, =pages.py= (home, settings; public About / How to play / Privacy), =deps.py= |
 | app/models/status.py         | =StrEnum= status values (Main Quest, Daily Quest), mirrored by DB CHECK constraints |
-| app/admin.py                 | Server-side CLI (=python -m app.admin=): list users, reset a password, backup/restore via SQLite's backup API |
+| app/admin.py                 | Server-side CLI (=python -m app.admin=): invite codes (=invite=, =invites=, =cancel-invite=), list users, reset a password, change an email, purge expired sessions, backup/restore via SQLite's backup API |
 | app/templates_config.py      | Shared =Jinja2Templates= instance (autoescaping on); globals =app_version=, =contact_email= (=DQ_CONTACT_EMAIL=) |
 | app/templates/               | Full pages (=base.html= + one per screen) and =partials/= (htmx fragments, the tally sentence, =icons.html= pixel-art SVG macros) |
-| app/static/                  | Hand-written CSS, =app.js= (theme, timezone cookie, autosave error display, live Gold tally), self-hosted htmx and fonts (=fonts/=, OFL), manifest, favicon |
+| app/static/                  | Hand-written CSS, =app.js= (theme, timezone cookie, retry of failed saves, last-moment save when the page is left, live Gold tally), self-hosted htmx and fonts (=fonts/=, OFL), manifest, favicon |
 | migrations/                  | Alembic environment and revisions. =env.py= turns SQLite foreign keys off while migrating (a batch table rebuild would otherwise cascade-delete child rows), then runs =foreign_key_check= |
-| tests/                       | Rules unit tests and HTTP-level tests (auth, web security, hardening, gameplay, migrations) |
+| tests/                       | Rules unit tests and HTTP-level tests (auth, sign-up, web security, hardening, gameplay, dated pages, migrations). =conftest.py= lowers the bcrypt cost so the suite stays fast |
 
 There's no Pydantic schema layer: without a JSON API there's no
 serialization boundary; Jinja2 renders straight off ORM objects, and input
@@ -275,14 +311,17 @@ constraints live on the =Form(...)= parameters.
   Still no illustrations, avatars or HUD panels ("minimum distraction").
 - Backend: FastAPI (Python). Database: SQLite + WAL, Postgres-compatible ORM
   usage; Alembic migrations.
-- Auth: forced landing page; Guest (anonymous, persistent) or registered
-  (email + password, bcrypt); server-side sessions with hashed tokens.
+- Auth: forced landing page; every account has an email and a password
+  (bcrypt); new accounts need a personal single-use invite code (later, for
+  a public app, email confirmation replaces it); server-side sessions with
+  hashed tokens. Guest accounts were dropped: they bypassed the invite gate
+  and lost everything with the cookie.
 - Security baseline: strict CSP with zero inline JS, Fetch-Metadata CSRF
-  check, rate-limited login and guest creation, Secure cookies and HSTS over
-  HTTPS, non-root read-only container.
-- Hosting: self-hosted (for the v0.1 alpha: the author's PC, rootless Podman
-  via Quadlet, Cloudflare Tunnel + Access; a mini-PC later) — no vendor
-  lock-in, no monthly cost. Single process: the in-memory rate limiters assume it.
+  check, rate-limited login and sign-up, Secure cookies and HSTS over HTTPS,
+  non-root read-only container.
+- Hosting: self-hosted on a small VPS dedicated to the app (OVH, EU, Debian
+  13), Caddy for HTTPS, rootless Podman via Quadlet. No vendor lock-in.
+  Single process: the in-memory rate limiters assume it.
 - Rules: the original PDF's thresholds; the presentation's terminology (Main
   Quest / Sub-Quest / Daily Quest / Gold Coin / Platinum Coin / HP);
   freeform-text awards; heal on any 3-day perfect streak within a week; 28
